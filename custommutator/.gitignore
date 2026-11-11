@@ -1,3 +1,4 @@
 test_onion
 test_bolt12_invoice
 test_shachain
+test_witness_spend
