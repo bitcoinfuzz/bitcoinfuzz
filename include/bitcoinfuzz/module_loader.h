@@ -212,6 +212,10 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <custommutator/mutators/shachain.h>
 #endif
 
+#ifdef CUSTOM_MUTATOR_WITNESS_SPEND
+#include <custommutator/mutators/witness_spend.h>
+#endif
+
 namespace bitcoinfuzz {
 
 inline void InitializeRegistry() {
@@ -289,6 +293,10 @@ inline void LoadModules([[maybe_unused]] std::shared_ptr<Driver> driver,
 
 #ifdef CUSTOM_MUTATOR_SHACHAIN
   module_logger.addCustomMutator("Shachain Custom Mutator");
+#endif
+
+#ifdef CUSTOM_MUTATOR_WITNESS_SPEND
+  module_logger.addCustomMutator("Witness Spend Custom Mutator");
 #endif
 
   module_logger.logModules();
