@@ -4,7 +4,8 @@
 #include <bitcoinfuzz/result.h>
 
 extern "C" bool rust_miniscript_descriptor_parse(const char *input);
-extern "C" bool rust_miniscript_miniscript_parse(const char *input);
+extern "C" bool rust_miniscript_miniscript_parse(const uint8_t *input,
+                                               size_t input_len);
 
 namespace bitcoinfuzz {
 namespace module {
@@ -19,7 +20,8 @@ std::optional<bool> Rustminiscript::descriptor_parse(std::string str) const {
 }
 
 std::optional<bool> Rustminiscript::miniscript_parse(std::string str) const {
-  return rust_miniscript_miniscript_parse(str.c_str());
+  return rust_miniscript_miniscript_parse(
+      reinterpret_cast<const uint8_t *>(str.data()), str.size());
 }
 } // namespace module
 } // namespace bitcoinfuzz

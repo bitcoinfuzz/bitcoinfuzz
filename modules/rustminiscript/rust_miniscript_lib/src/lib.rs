@@ -1,9 +1,13 @@
 use std::ffi::CStr;
+use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::os::raw::c_char;
-use std::str::Utf8Error;
+use std::str::{FromStr, Utf8Error};
 
+use miniscript::bitcoin::hashes::{hash160, ripemd160, sha256};
 use miniscript::bitcoin::secp256k1;
 use miniscript::descriptor::ShInner;
+use miniscript::hash256;
 use miniscript::miniscript::types::Base;
 use miniscript::{
     Descriptor, DescriptorPublicKey, Miniscript, MiniscriptKey, ScriptContext, Segwitv0, Tap,
@@ -11,6 +15,52 @@ use miniscript::{
 
 unsafe fn c_str_to_str<'a>(input: *const c_char) -> Result<&'a str, Utf8Error> {
     CStr::from_ptr(input).to_str()
+}
+
+/// Synthetic key matching Bitcoin Core's `miniscript_parse` ParserContext contract:
+/// keys are 1–2 hex digits indexing the dummy key table (see #480 / #670).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct FuzzKey(String);
+
+impl Hash for FuzzKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl fmt::Display for FuzzKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for FuzzKey {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if (s.len() == 1 || s.len() == 2) && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok(FuzzKey(s.to_owned()))
+        } else {
+            Err(format!(
+                "invalid fuzz key {s:?}: expected 1-2 ASCII hex digits"
+            ))
+        }
+    }
+}
+
+impl MiniscriptKey for FuzzKey {
+    type Sha256 = sha256::Hash;
+    type Hash256 = hash256::Hash;
+    type Ripemd160 = ripemd160::Hash;
+    type Hash160 = hash160::Hash;
+
+    fn is_x_only_key(&self) -> bool {
+        false
+    }
+
+    fn num_der_paths(&self) -> usize {
+        0
+    }
 }
 
 /// Port of the `sanity_check` methods removed upstream in rust-miniscript
@@ -56,14 +106,73 @@ pub unsafe extern "C" fn rust_miniscript_descriptor_parse(input: *const c_char) 
     }
 }
 
+/// Parse a miniscript string for differential fuzzing against Bitcoin Core.
+///
+/// Uses `from_str` (sane) rather than `from_str_insane` so acceptance matches
+/// Core's `IsSane()` gate. Takes an explicit length so embedded NULs are not
+/// truncated by `CStr` (see #670).
 #[no_mangle]
-pub unsafe extern "C" fn rust_miniscript_miniscript_parse(input: *const c_char) -> bool {
-    let Ok(desc) = c_str_to_str(input) else {
+pub unsafe extern "C" fn rust_miniscript_miniscript_parse(
+    input: *const u8,
+    input_len: usize,
+) -> bool {
+    if input.is_null() && input_len != 0 {
+        return false;
+    }
+    let bytes = if input_len == 0 {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(input, input_len)
+    };
+    let Ok(desc) = std::str::from_utf8(bytes) else {
         return false;
     };
 
-    match Miniscript::<String, Segwitv0>::from_str_insane(desc) {
-        Err(_) => Miniscript::<String, Tap>::from_str_insane(desc).is_ok(),
+    match Miniscript::<FuzzKey, Segwitv0>::from_str(desc) {
         Ok(_) => true,
+        Err(_) => Miniscript::<FuzzKey, Tap>::from_str(desc).is_ok(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(s: &str) -> bool {
+        unsafe { rust_miniscript_miniscript_parse(s.as_ptr(), s.len()) }
+    }
+
+    #[test]
+    fn accepts_sane_hex_key() {
+        assert!(parse("pk(02)"));
+        assert!(parse("and_v(v:pk(01),pk(02))"));
+    }
+
+    #[test]
+    fn rejects_insane_timelocks() {
+        // from_str_insane accepted these; from_str (and Core IsSane) reject.
+        assert!(!parse("older(1)"));
+        assert!(!parse("after(1)"));
+    }
+
+    #[test]
+    fn rejects_non_hex_keys() {
+        assert!(!parse("pk(0*2)"));
+        assert!(!parse("pkh(099)"));
+    }
+
+    #[test]
+    fn rejects_short_hash() {
+        assert!(!parse("sha256(212)"));
+    }
+
+    #[test]
+    fn respects_embedded_nul_length() {
+        // c_str truncation would parse only "pk(02)"; full buffer is invalid.
+        let mut buf = b"pk(02)".to_vec();
+        buf.push(0);
+        buf.extend_from_slice(b"junk");
+        let ok = unsafe { rust_miniscript_miniscript_parse(buf.as_ptr(), buf.len()) };
+        assert!(!ok);
     }
 }
