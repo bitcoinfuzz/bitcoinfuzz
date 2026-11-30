@@ -150,12 +150,12 @@ fn has_bip373_fields(psbt: &Psbt) -> bool {
         input
             .unknowns
             .keys()
-            .any(|key| BIP373_INPUT_KEY_TYPES.contains(&key.type_value))
+            .any(|key| BIP373_INPUT_KEY_TYPES.contains(&key.as_key().type_value))
     }) || psbt.outputs.iter().any(|output| {
         output
             .unknowns
             .keys()
-            .any(|key| key.type_value == BIP373_OUTPUT_KEY_TYPE)
+            .any(|key| key.as_key().type_value == BIP373_OUTPUT_KEY_TYPE)
     })
 }
 
@@ -249,7 +249,8 @@ fn try_parse_v2(data: &[u8]) -> Result<String, TryParseV2Error> {
     if !v2_counts_are_plausible(data) {
         return Err(TryParseV2Error::Invalid);
     }
-    let psbt = Psbt::deserialize(data).map_err(|_| TryParseV2Error::Invalid)?;
+    // Unresolved: `deserialize` would fold the BIP-370 lock time conflict into a parse error.
+    let psbt = Psbt::deserialize_unresolved(data).map_err(|_| TryParseV2Error::Invalid)?;
     if has_bip373_fields(&psbt) {
         return Err(TryParseV2Error::Bip373Fields);
     }
@@ -261,9 +262,9 @@ fn summarize(psbt: &Psbt, v2: bool) -> Result<String, DetermineLockTimeError> {
         tx_version: psbt.global.tx_version.0 as u32,
         fallback_lock_time: psbt
             .global
-            .fallback_lock_time
+            .fallback_lock_time()
             .map(|lt| lt.to_consensus_u32()),
-        tx_modifiable: psbt.global.tx_modifiable_flags,
+        tx_modifiable: psbt.global.tx_modifiable_flags.0,
         lock_time: psbt.determine_lock_time()?.to_consensus_u32(),
     };
 
@@ -272,10 +273,12 @@ fn summarize(psbt: &Psbt, v2: bool) -> Result<String, DetermineLockTimeError> {
         .iter()
         .map(|psbt_input| InputSummary {
             prev_txid: psbt_input.previous_txid.to_string(),
-            prev_vout: psbt_input.spent_output_index,
+            prev_vout: psbt_input.spent_output_index.into(),
             sequence: psbt_input.sequence.map(|s| s.0),
-            required_time: psbt_input.min_time.map(|t| t.to_consensus_u32()),
-            required_height: psbt_input.min_height.map(|h| h.to_consensus_u32()),
+            required_time: psbt_input.min_time().map(|t| t.to_consensus_u32()),
+            required_height: psbt_input
+                .min_height()
+                .map(|h| h.to_height().to_consensus_u32()),
             has_utxo: psbt_input.witness_utxo.is_some() || psbt_input.non_witness_utxo.is_some(),
             partial_signatures: psbt_input.partial_sigs.len(),
             redeem_script_hex: psbt_input
