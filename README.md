@@ -333,3 +333,7 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - lightning-kmp: https://github.com/ACINQ/lightning-kmp/issues/893
 - rust-psbt: https://git.rust-bitcoin.org/rust-bitcoin/rust-psbt/pulls/428
 - libwally-core: https://github.com/ElementsProject/libwally-core/issues/565
+- libwally-core: https://github.com/ElementsProject/libwally-core/issues/571
+- libwally-core: https://github.com/ElementsProject/libwally-core/issues/574
+- NBitcoin: https://github.com/MetacoSA/NBitcoin/issues/1388
+- btcd: https://github.com/btcsuite/btcd/issues/2698
