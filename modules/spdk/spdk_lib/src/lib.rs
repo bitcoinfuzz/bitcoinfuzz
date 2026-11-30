@@ -9,7 +9,7 @@ use silentpayments::{
     },
     Network, SilentPaymentKeyMaterial, SpVersion,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::slice;
 
 #[path = "../../../../include/bitcoinfuzz/ffi.rs"]
@@ -266,18 +266,27 @@ pub unsafe extern "C" fn spdk_scan_outputs(
     let scan_pk = PublicKey::from_secret_key(&secp, &scan_sk);
     let spend_pk = PublicKey::from_secret_key(&secp, &spend_sk);
 
+    let change_label = Label::new(scan_sk, 0);
+    let mut label_points: HashSet<PublicKey> = HashSet::new();
+    if let Ok(sk) = SecretKey::from_slice(&change_label.as_inner().to_be_bytes()) {
+        label_points.insert(PublicKey::from_secret_key(&secp, &sk));
+    }
     let mut receiver = match Receiver::new(
         SpVersion::ZERO,
         scan_pk,
         spend_pk,
-        Label::new(scan_sk, 0),
+        change_label,
         Network::Mainnet,
     ) {
         Ok(r) => r,
         Err(_) => return BfResult::fail_with(LABEL_FAIL),
     };
     for &m in extra_labels {
-        if receiver.add_label(Label::new(scan_sk, m)).is_err() {
+        let label = Label::new(scan_sk, m);
+        if let Ok(sk) = SecretKey::from_slice(&label.as_inner().to_be_bytes()) {
+            label_points.insert(PublicKey::from_secret_key(&secp, &sk));
+        }
+        if receiver.add_label(label).is_err() {
             return BfResult::fail_with(LABEL_FAIL);
         }
     }
@@ -305,6 +314,19 @@ pub unsafe extern "C" fn spdk_scan_outputs(
         Err(_) => return BfResult::fail_with("SCAN_FAIL"),
     };
 
+    // TODO: remove with diverges_on_direct_preceding_label once spdk checks
+    // direct and labeled matches in transaction order, see
+    // https://github.com/cygnet3/spdk/issues/205.
+    if diverges_on_direct_preceding_label(
+        &secp,
+        spend_pk,
+        &label_points,
+        &parsed_tx_outputs,
+        &found,
+    ) {
+        return BfResult::skip();
+    }
+
     let mut entries: Vec<String> = Vec::new();
     for (opt_label, outputs_map) in found {
         let label_str = match opt_label {
@@ -323,6 +345,55 @@ pub unsafe extern "C" fn spdk_scan_outputs(
 
     entries.sort();
     BfResult::ok(entries.join(","))
+}
+
+/// Reports the input shape where `spdk`'s `Receiver::scan_transaction` diverges
+/// from BIP-352, libsecp256k1, Bitcoin Core, and bdk-sp.
+///
+/// BIP-352 checks each output in transaction order for a direct match or a
+/// label match before moving on to the next output. `Receiver::scan_transaction`
+/// instead checks all `pubkeys_to_check` for a direct unlabeled match first
+/// (`pubkeys_to_check.iter().any(...)`) before checking labels on any output.
+/// When a transaction reuses the same `k` for a labeled output at an earlier
+/// index and an unlabeled output at a later index, `spdk` picks the unlabeled
+/// output while the other implementations pick the earlier labeled output.
+///
+/// TODO: delete this function and its call site once `spdk` checks direct and
+/// labeled matches in a single pass in transaction order, see
+/// https://github.com/cygnet3/spdk/issues/205.
+fn diverges_on_direct_preceding_label(
+    secp: &Secp256k1<All>,
+    spend_pk: PublicKey,
+    label_points: &HashSet<PublicKey>,
+    parsed_tx_outputs: &[XOnlyPublicKey],
+    found: &HashMap<Option<Label>, HashMap<XOnlyPublicKey, Scalar>>,
+) -> bool {
+    let Some(unlabeled) = found.get(&None) else {
+        return false;
+    };
+    for (matched_xonly, t_n) in unlabeled {
+        let Some(direct_idx) = parsed_tx_outputs.iter().position(|p| p == matched_xonly) else {
+            continue;
+        };
+        if direct_idx == 0 {
+            continue;
+        }
+        let Ok(p_n) = spend_pk.add_exp_tweak(secp, t_n) else {
+            continue;
+        };
+        let neg_p_n = p_n.negate(secp);
+        for earlier in &parsed_tx_outputs[..direct_idx] {
+            for parity in [Parity::Even, Parity::Odd] {
+                let candidate = earlier.public_key(parity);
+                if let Ok(diff) = candidate.combine(&neg_p_n) {
+                    if label_points.contains(&diff) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 fn parse_seckey(bytes: &[u8]) -> Option<SecretKey> {

@@ -319,11 +319,19 @@ pub unsafe extern "C" fn bdk_sp_scan_outputs(
         output: tx_outs,
     };
 
-    let scanner = Scanner::new(scan_sk, spend_pk, label_lookup);
+    let scanner = Scanner::new(scan_sk, spend_pk, label_lookup.clone());
     let found = match scanner.scan_tx(&tx, &prevouts) {
         Ok(spouts) => spouts,
         Err(_) => return BfResult::fail_with("SCAN_FAIL"),
     };
+
+    // TODO: remove with diverges_on_swap_remove_reorder once bdk_sp preserves
+    // transaction output order instead of calling Vec::swap_remove when
+    // removing matched outputs, see
+    // https://github.com/bitcoindevkit/bdk-sp/issues/81.
+    if diverges_on_swap_remove_reorder(&secp, spend_pk, &label_lookup, &tx.output, &found) {
+        return BfResult::skip();
+    }
 
     let mut entries: Vec<String> = Vec::with_capacity(found.len());
     for spout in found {
@@ -348,6 +356,86 @@ pub unsafe extern "C" fn bdk_sp_scan_outputs(
 
     entries.sort();
     BfResult::ok(entries.join(","))
+}
+
+/// Reports the input shape where `bdk_sp`'s `find_spout_for_tweak` diverges
+/// from BIP-352, libsecp256k1, and Bitcoin Core.
+///
+/// `find_spout_for_tweak` removes each matched output with
+/// `outputs.swap_remove(pos)`, which moves the last remaining output into
+/// `pos` and destroys transaction `vout` order for subsequent `k` iterations.
+/// When a later `k` has two competing outputs and `swap_remove` moved the
+/// originally-later one ahead of the originally-earlier one, `bdk_sp` matches
+/// the swapped-forward output instead of the earliest matching `vout`.
+///
+/// TODO: delete this function and its call site once `bdk_sp` preserves output
+/// order across `k` instead of using `swap_remove`, see
+/// https://github.com/bitcoindevkit/bdk-sp/issues/81.
+fn diverges_on_swap_remove_reorder(
+    secp: &Secp256k1<All>,
+    spend_pk: PublicKey,
+    label_lookup: &BTreeMap<PublicKey, (Scalar, u32)>,
+    tx_outputs: &[TxOut],
+    found: &[bdk_sp::receive::SpOut],
+) -> bool {
+    if found.len() <= 1 {
+        return false;
+    }
+
+    let label_by_m: HashMap<u32, Scalar> = label_lookup
+        .values()
+        .map(|&(scalar, m)| (m, scalar))
+        .collect();
+
+    for spout in found.iter().skip(1) {
+        let matched_vout = spout.outpoint.vout as usize;
+        if matched_vout == 0 {
+            continue;
+        }
+        let t_k = match spout.label {
+            None => spout.tweak,
+            Some(m) => {
+                let Some(label_scalar) = label_by_m.get(&m) else {
+                    continue;
+                };
+                let Ok(label_sk) = SecretKey::from_slice(&label_scalar.to_be_bytes()) else {
+                    continue;
+                };
+                let neg_label = Scalar::from(label_sk.negate());
+                match spout.tweak.add_tweak(&neg_label) {
+                    Ok(sk) => sk,
+                    Err(_) => continue,
+                }
+            }
+        };
+        let p_k = match spend_pk.combine(&t_k.public_key(secp)) {
+            Ok(pk) => pk,
+            Err(_) => continue,
+        };
+        let neg_p_k = p_k.negate(secp);
+
+        for earlier in &tx_outputs[..matched_vout] {
+            let bytes = earlier.script_pubkey.as_bytes();
+            if bytes.len() != 34 {
+                continue;
+            }
+            let Ok(xonly) = bdk_sp::bitcoin::XOnlyPublicKey::from_slice(&bytes[2..34]) else {
+                continue;
+            };
+            for parity in [Parity::Even, Parity::Odd] {
+                let pk = xonly.public_key(parity);
+                if pk == p_k {
+                    return true;
+                }
+                if let Ok(diff) = pk.combine(&neg_p_k) {
+                    if label_lookup.contains_key(&diff) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 fn parse_seckey(bytes: &[u8]) -> Option<SecretKey> {
