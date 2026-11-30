@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1261,6 +1262,238 @@ void Driver::SilentPaymentsCreateOutputsTarget(
 }
 
 namespace {
+std::optional<std::vector<std::array<uint8_t, 32>>>
+DecodeXOnlyHexOutputs(std::string_view hex, size_t expected_count) {
+  if (hex.size() != expected_count * 64)
+    return std::nullopt;
+
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9')
+      return c - '0';
+    if (c >= 'a' && c <= 'f')
+      return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+      return c - 'A' + 10;
+    return -1;
+  };
+
+  std::vector<std::array<uint8_t, 32>> out;
+  out.reserve(expected_count);
+  for (size_t i = 0; i < expected_count; ++i) {
+    std::array<uint8_t, 32> key{};
+    for (size_t b = 0; b < 32; ++b) {
+      const int hi = nibble(hex[i * 64 + b * 2]);
+      const int lo = nibble(hex[i * 64 + b * 2 + 1]);
+      if (hi < 0 || lo < 0)
+        return std::nullopt;
+      key[b] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    out.push_back(key);
+  }
+  return out;
+}
+} // namespace
+
+void Driver::SilentPaymentsScanOutputsTarget(
+    std::span<const uint8_t> buffer) const {
+  FuzzedDataProvider provider(buffer.data(), buffer.size());
+
+  constexpr size_t MAX_TX_OUTPUTS = 24;
+  const size_t num_inputs = provider.ConsumeIntegralInRange<size_t>(1, 8);
+
+  SilentPaymentsScanOutputsInput input;
+  input.input_outpoints.reserve(num_inputs);
+  for (size_t i = 0; i < num_inputs; ++i) {
+    const std::vector<uint8_t> op = provider.ConsumeBytes<uint8_t>(36);
+    if (op.size() != 36)
+      return;
+    std::array<uint8_t, 36> outpoint{};
+    std::copy(op.begin(), op.end(), outpoint.begin());
+    // Ensure distinct outpoints so map-keyed APIs (Bitcoin Core's coins map)
+    // accept every input without colliding on duplicate outpoints.
+    while (std::find(input.input_outpoints.begin(), input.input_outpoints.end(),
+                     outpoint) != input.input_outpoints.end()) {
+      for (size_t b = 36; b > 0; --b) {
+        if (++outpoint[b - 1] != 0)
+          break;
+      }
+    }
+    input.input_outpoints.push_back(outpoint);
+  }
+  input.outpoint_smallest = *std::min_element(input.input_outpoints.begin(),
+                                              input.input_outpoints.end());
+
+  input.input_seckeys = provider.ConsumeBytes<uint8_t>(num_inputs * 32);
+  if (input.input_seckeys.size() != num_inputs * 32)
+    return;
+  input.input_is_taproot.reserve(num_inputs);
+  for (size_t i = 0; i < num_inputs; ++i) {
+    input.input_is_taproot.push_back(provider.ConsumeBool() ? 1 : 0);
+  }
+  // Occasionally duplicate input 0's secret key with opposite taproot parity
+  // into input 1 so zero-sum (num_inputs == 2) and intermediate-zero-sum
+  // (num_inputs >= 3) input key sums are reachable during fuzzing.
+  if (num_inputs >= 2 && provider.ConsumeIntegralInRange<uint8_t>(0, 15) == 0) {
+    std::copy_n(input.input_seckeys.begin(), 32,
+                input.input_seckeys.begin() + 32);
+    input.input_is_taproot[1] = input.input_is_taproot[0] ? 0 : 1;
+  }
+
+  const std::vector<uint8_t> scan_sk = provider.ConsumeBytes<uint8_t>(32);
+  const std::vector<uint8_t> spend_sk = provider.ConsumeBytes<uint8_t>(32);
+  if (scan_sk.size() != 32 || spend_sk.size() != 32)
+    return;
+  std::copy(scan_sk.begin(), scan_sk.end(), input.scan_seckey.begin());
+  std::copy(spend_sk.begin(), spend_sk.end(), input.spend_seckey.begin());
+
+  input.labels_enabled = provider.ConsumeBool();
+  if (input.labels_enabled) {
+    const size_t num_extra = provider.ConsumeIntegralInRange<size_t>(0, 3);
+    for (size_t i = 0; i < num_extra; ++i) {
+      uint32_t m = provider.ConsumeIntegralInRange<uint32_t>(
+          1, std::numeric_limits<uint32_t>::max());
+      if (std::find(input.extra_labels.begin(), input.extra_labels.end(), m) ==
+          input.extra_labels.end()) {
+        input.extra_labels.push_back(m);
+      }
+    }
+  }
+  // Optional unregistered label that a sender batch may target so scanners are
+  // tested against labeled outputs not present in their label cache.
+  uint32_t unregistered_label = provider.ConsumeIntegralInRange<uint32_t>(
+      1, std::numeric_limits<uint32_t>::max());
+  while (std::find(input.extra_labels.begin(), input.extra_labels.end(),
+                   unregistered_label) != input.extra_labels.end()) {
+    unregistered_label =
+        unregistered_label == std::numeric_limits<uint32_t>::max()
+            ? 1
+            : unregistered_label + 1;
+  }
+
+  // Synthesize realistic SP outputs via a loaded module's sender API (without
+  // embedding any EC math in the driver), then hand the exact same concrete
+  // tx_outputs bytes to every scanning module.
+  auto synthesize_batch = [&](const SilentPaymentsCreateOutputsInput &batch)
+      -> std::vector<std::array<uint8_t, 32>> {
+    const size_t n_rec = batch.scan_seckeys.size() / 32;
+    for (const auto &module : modules) {
+      std::optional<std::string> res =
+          module.second->silentpayments_create_outputs(batch);
+      if (!res.has_value())
+        continue;
+      auto decoded = DecodeXOnlyHexOutputs(*res, n_rec);
+      if (decoded.has_value())
+        return *decoded;
+    }
+    return {};
+  };
+
+  // Running 0..3 independent sender batches with the same scan key deliberately
+  // produces: zero-SP-output txs (0 batches), sequential k (1 batch), and
+  // repeated-k outputs (2..3 batches: e.g. labeled + unlabeled at the same k,
+  // two labels at the same k, or colliding k across outputs).
+  const size_t num_batches = provider.ConsumeIntegralInRange<size_t>(0, 3);
+  for (size_t b = 0;
+       b < num_batches && input.tx_outputs.size() < MAX_TX_OUTPUTS; ++b) {
+    const size_t batch_size = provider.ConsumeIntegralInRange<size_t>(1, 6);
+    SilentPaymentsCreateOutputsInput batch;
+    batch.outpoint_smallest = input.outpoint_smallest;
+    batch.input_seckeys = input.input_seckeys;
+    batch.input_is_taproot = input.input_is_taproot;
+    batch.scan_seckeys.reserve(batch_size * 32);
+    batch.spend_seckeys.reserve(batch_size * 32);
+    batch.recipient_is_labeled.reserve(batch_size);
+    batch.recipient_labels.reserve(batch_size);
+
+    for (size_t r = 0; r < batch_size; ++r) {
+      batch.scan_seckeys.insert(batch.scan_seckeys.end(),
+                                input.scan_seckey.begin(),
+                                input.scan_seckey.end());
+      batch.spend_seckeys.insert(batch.spend_seckeys.end(),
+                                 input.spend_seckey.begin(),
+                                 input.spend_seckey.end());
+      // Mode: 0 = unlabeled, 1 = change label (m=0), 2 = registered extra label
+      // (or m=0 if none), 3 = unregistered label.
+      const uint8_t label_mode = provider.ConsumeIntegralInRange<uint8_t>(0, 3);
+      if (label_mode == 0) {
+        batch.recipient_is_labeled.push_back(0);
+        batch.recipient_labels.push_back(0);
+      } else if (label_mode == 1) {
+        batch.recipient_is_labeled.push_back(1);
+        batch.recipient_labels.push_back(0);
+      } else if (label_mode == 2 && !input.extra_labels.empty()) {
+        batch.recipient_is_labeled.push_back(1);
+        const size_t idx = provider.ConsumeIntegralInRange<size_t>(
+            0, input.extra_labels.size() - 1);
+        batch.recipient_labels.push_back(input.extra_labels[idx]);
+      } else {
+        batch.recipient_is_labeled.push_back(1);
+        batch.recipient_labels.push_back(unregistered_label);
+      }
+    }
+
+    auto outputs = synthesize_batch(batch);
+    for (const auto &out_key : outputs) {
+      if (input.tx_outputs.size() >= MAX_TX_OUTPUTS)
+        break;
+      // Action: 0..5 = keep, 6 = drop (creates a k-gap), 7 = duplicate.
+      const uint8_t action = provider.ConsumeIntegralInRange<uint8_t>(0, 7);
+      if (action == 6) {
+        continue;
+      }
+      input.tx_outputs.push_back(out_key);
+      if (action == 7 && input.tx_outputs.size() < MAX_TX_OUTPUTS) {
+        input.tx_outputs.push_back(out_key);
+      }
+    }
+  }
+
+  // Add 0..12 raw 32-byte outputs (naturally mixing valid noise P2TR keys with
+  // malformed/off-curve x-only keys), guaranteeing at least 1 output total and
+  // allowing tx_outputs to cross libsecp256k1's LABEL_BATCH_SIZE = 8.
+  const size_t remaining_cap = MAX_TX_OUTPUTS - input.tx_outputs.size();
+  const size_t min_noise = input.tx_outputs.empty() ? 1 : 0;
+  const size_t max_noise = std::min<size_t>(remaining_cap, 12);
+  const size_t num_noise =
+      min_noise <= max_noise
+          ? provider.ConsumeIntegralInRange<size_t>(min_noise, max_noise)
+          : 0;
+  for (size_t i = 0; i < num_noise; ++i) {
+    const std::vector<uint8_t> raw = provider.ConsumeBytes<uint8_t>(32);
+    if (raw.size() != 32) {
+      if (input.tx_outputs.empty())
+        return;
+      break;
+    }
+    std::array<uint8_t, 32> key{};
+    std::copy(raw.begin(), raw.end(), key.begin());
+    input.tx_outputs.push_back(key);
+  }
+  if (input.tx_outputs.empty())
+    return;
+
+  // Optionally shuffle tx_outputs so labeled-before-unlabeled and batch
+  // boundary interactions are thoroughly explored.
+  if (input.tx_outputs.size() > 1 && provider.ConsumeBool()) {
+    for (size_t i = input.tx_outputs.size() - 1; i > 0; --i) {
+      const size_t j = provider.ConsumeIntegralInRange<size_t>(0, i);
+      std::swap(input.tx_outputs[i], input.tx_outputs[j]);
+    }
+  }
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+  for (auto &module : modules) {
+    std::optional<std::string> res{
+        module.second->silentpayments_scan_outputs(input)};
+    if (!res.has_value())
+      continue;
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "Silent Payments output scanning failed");
+  }
+}
+
+namespace {
 // Number of 5-bit groups in the data part of a segwit address: one group for
 // the witness version, plus the zero-padded regrouping of the program.
 size_t Bech32DataLength(size_t program_len) {
@@ -1502,6 +1735,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->Musig2SignSessionTarget(buffer);
   } else if (target == "silentpayments_create_outputs") {
     this->SilentPaymentsCreateOutputsTarget(buffer);
+  } else if (target == "silentpayments_scan_outputs") {
+    this->SilentPaymentsScanOutputsTarget(buffer);
   } else if (target == "bech32_roundtrip") {
     this->Bech32RoundtripTarget(buffer);
   } else if (target == "bech32_convert_bits") {

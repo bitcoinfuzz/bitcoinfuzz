@@ -31,5 +31,35 @@ std::optional<std::string> BdkSp::silentpayments_create_outputs(
       input.recipient_labels.data(), num_recipients));
 }
 
+std::optional<std::string> BdkSp::silentpayments_scan_outputs(
+    const SilentPaymentsScanOutputsInput &input) const {
+  const size_t num_inputs = input.input_seckeys.size() / 32;
+  if (num_inputs == 0 || input.input_outpoints.size() != num_inputs ||
+      input.input_seckeys.size() != num_inputs * 32 ||
+      input.input_is_taproot.size() != num_inputs || input.tx_outputs.empty()) {
+    return Skip();
+  }
+
+  std::vector<uint8_t> flat_outpoints;
+  flat_outpoints.reserve(num_inputs * 36);
+  for (const auto &op : input.input_outpoints) {
+    flat_outpoints.insert(flat_outpoints.end(), op.begin(), op.end());
+  }
+
+  std::vector<uint8_t> flat_tx_outputs;
+  flat_tx_outputs.reserve(input.tx_outputs.size() * 32);
+  for (const auto &out : input.tx_outputs) {
+    flat_tx_outputs.insert(flat_tx_outputs.end(), out.begin(), out.end());
+  }
+
+  return TakeResult(::bdk_sp_scan_outputs(
+      flat_outpoints.data(), input.input_seckeys.data(),
+      input.input_is_taproot.data(), num_inputs, input.scan_seckey.data(),
+      input.spend_seckey.data(), input.labels_enabled ? 1 : 0,
+      input.extra_labels.empty() ? nullptr : input.extra_labels.data(),
+      input.extra_labels.size(), flat_tx_outputs.data(),
+      input.tx_outputs.size()));
+}
+
 } // namespace module
 } // namespace bitcoinfuzz

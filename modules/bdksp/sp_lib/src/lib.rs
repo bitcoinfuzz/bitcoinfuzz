@@ -1,14 +1,18 @@
 use bdk_sp::{
     bitcoin::{
+        absolute::LockTime,
         hashes::Hash,
         key::{Parity, Secp256k1, TweakedPublicKey},
         secp256k1::{All, PublicKey, Scalar, SecretKey},
-        Network, ScriptBuf, WPubkeyHash,
+        transaction::Version,
+        Amount, Network, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid,
+        WPubkeyHash, Witness,
     },
     encoding::SilentPaymentCode,
+    receive::scan::Scanner,
     send::{create_silentpayment_partial_secret, create_silentpayment_scriptpubkeys},
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::slice;
 
 #[path = "../../../../include/bitcoinfuzz/ffi.rs"]
@@ -183,6 +187,167 @@ pub unsafe extern "C" fn bdk_sp_create_outputs(
     }
 
     BfResult::ok(result)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bdk_sp_scan_outputs(
+    input_outpoints: *const u8,
+    input_seckeys: *const u8,
+    input_is_taproot: *const u8,
+    n_inputs: usize,
+    scan_seckey32: *const u8,
+    spend_seckey32: *const u8,
+    labels_enabled: u8,
+    extra_labels: *const u32,
+    n_extra_labels: usize,
+    tx_outputs32: *const u8,
+    n_tx_outputs: usize,
+) -> BfResult {
+    if input_outpoints.is_null()
+        || input_seckeys.is_null()
+        || input_is_taproot.is_null()
+        || scan_seckey32.is_null()
+        || spend_seckey32.is_null()
+        || tx_outputs32.is_null()
+        || n_inputs == 0
+        || n_tx_outputs == 0
+        || (n_extra_labels > 0 && extra_labels.is_null())
+    {
+        return BfResult::skip();
+    }
+
+    let outpoints = slice::from_raw_parts(input_outpoints, n_inputs * 36);
+    let input_seckeys = slice::from_raw_parts(input_seckeys, n_inputs * 32);
+    let is_taproot = slice::from_raw_parts(input_is_taproot, n_inputs);
+    let scan_seckey_bytes = slice::from_raw_parts(scan_seckey32, 32);
+    let spend_seckey_bytes = slice::from_raw_parts(spend_seckey32, 32);
+    let extra_labels = if n_extra_labels == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(extra_labels, n_extra_labels)
+    };
+    let tx_outputs = slice::from_raw_parts(tx_outputs32, n_tx_outputs * 32);
+
+    let secp = Secp256k1::new();
+
+    let mut tx_inputs: Vec<TxIn> = Vec::with_capacity(n_inputs);
+    let mut prevouts: Vec<TxOut> = Vec::with_capacity(n_inputs);
+    for i in 0..n_inputs {
+        let seckey = match parse_seckey(&input_seckeys[i * 32..(i + 1) * 32]) {
+            Some(sk) => sk,
+            None => return BfResult::fail_with(INVALID_SECKEY),
+        };
+        let op = &outpoints[i * 36..(i + 1) * 36];
+        let txid = match Txid::from_slice(&op[..32]) {
+            Ok(id) => id,
+            Err(_) => return BfResult::skip(),
+        };
+        let vout = u32::from_le_bytes([op[32], op[33], op[34], op[35]]);
+        let (spk, witness) = if is_taproot[i] != 0 {
+            let (xonly, _) = seckey.x_only_public_key(&secp);
+            (
+                ScriptBuf::new_p2tr_tweaked(TweakedPublicKey::dangerous_assume_tweaked(xonly)),
+                Witness::from_slice(&[[0x01u8; 64]]),
+            )
+        } else {
+            let pk = PublicKey::from_secret_key(&secp, &seckey);
+            let pk_bytes = pk.serialize();
+            (
+                ScriptBuf::new_p2wpkh(&WPubkeyHash::hash(&pk_bytes)),
+                Witness::from_slice(&[&[0x01u8; 71][..], &pk_bytes[..]]),
+            )
+        };
+        tx_inputs.push(TxIn {
+            previous_output: OutPoint::new(txid, vout),
+            script_sig: ScriptBuf::new(),
+            sequence: Sequence::MAX,
+            witness,
+        });
+        prevouts.push(TxOut {
+            value: Amount::ZERO,
+            script_pubkey: spk,
+        });
+    }
+
+    let scan_sk = match parse_seckey(scan_seckey_bytes) {
+        Some(sk) => sk,
+        None => return BfResult::fail_with(INVALID_SECKEY),
+    };
+    let spend_sk = match parse_seckey(spend_seckey_bytes) {
+        Some(sk) => sk,
+        None => return BfResult::fail_with(INVALID_SECKEY),
+    };
+    let scan_pk = PublicKey::from_secret_key(&secp, &scan_sk);
+    let spend_pk = PublicKey::from_secret_key(&secp, &spend_sk);
+
+    let mut label_lookup: BTreeMap<PublicKey, (Scalar, u32)> = BTreeMap::new();
+    let mut label_tweaks: HashMap<u32, [u8; 32]> = HashMap::new();
+    if labels_enabled != 0 {
+        let base_code = SilentPaymentCode::new_v0(scan_pk, spend_pk, Network::Bitcoin);
+        for &m in std::iter::once(&0u32).chain(extra_labels.iter()) {
+            let label_scalar = SilentPaymentCode::get_label(scan_sk, m);
+            if base_code.add_label(label_scalar).is_err() {
+                return BfResult::fail_with(LABEL_FAIL);
+            }
+            let tweak_bytes = label_scalar.to_be_bytes();
+            let label_sk = match SecretKey::from_slice(&tweak_bytes) {
+                Ok(sk) => sk,
+                Err(_) => return BfResult::fail_with(LABEL_FAIL),
+            };
+            let label_pk = PublicKey::from_secret_key(&secp, &label_sk);
+            label_lookup.insert(label_pk, (label_scalar, m));
+            label_tweaks.insert(m, tweak_bytes);
+        }
+    }
+
+    let mut tx_outs: Vec<TxOut> = Vec::with_capacity(n_tx_outputs);
+    for i in 0..n_tx_outputs {
+        let mut script_bytes = Vec::with_capacity(34);
+        script_bytes.push(0x51);
+        script_bytes.push(0x20);
+        script_bytes.extend_from_slice(&tx_outputs[i * 32..(i + 1) * 32]);
+        tx_outs.push(TxOut {
+            value: Amount::ZERO,
+            script_pubkey: ScriptBuf::from_bytes(script_bytes),
+        });
+    }
+
+    let tx = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: tx_inputs,
+        output: tx_outs,
+    };
+
+    let scanner = Scanner::new(scan_sk, spend_pk, label_lookup);
+    let found = match scanner.scan_tx(&tx, &prevouts) {
+        Ok(spouts) => spouts,
+        Err(_) => return BfResult::fail_with("SCAN_FAIL"),
+    };
+
+    let mut entries: Vec<String> = Vec::with_capacity(found.len());
+    for spout in found {
+        let spk_bytes = spout.script_pubkey.as_bytes();
+        if spk_bytes.len() != 34 {
+            return BfResult::fail_with("SCAN_FAIL");
+        }
+        let label_str = match spout.label {
+            Some(m) => match label_tweaks.get(&m) {
+                Some(tweak) => hex::encode(tweak),
+                None => return BfResult::fail_with("SCAN_FAIL"),
+            },
+            None => "none".to_owned(),
+        };
+        entries.push(format!(
+            "{}:{}:{}",
+            hex::encode(&spk_bytes[2..34]),
+            hex::encode(spout.tweak.secret_bytes()),
+            label_str
+        ));
+    }
+
+    entries.sort();
+    BfResult::ok(entries.join(","))
 }
 
 fn parse_seckey(bytes: &[u8]) -> Option<SecretKey> {

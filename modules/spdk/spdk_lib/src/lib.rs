@@ -1,8 +1,12 @@
 use silentpayments::{
     receiving::{Label, Receiver},
-    secp256k1::{All, Parity, PublicKey, Scalar, Secp256k1, SecretKey},
+    secp256k1::{All, Parity, PublicKey, Scalar, Secp256k1, SecretKey, XOnlyPublicKey},
     sending::generate_recipient_pubkeys,
-    utils::{sending::calculate_partial_secret, OutPoint},
+    utils::{
+        receiving::{calculate_ecdh_shared_secret, calculate_tweak_data},
+        sending::calculate_partial_secret,
+        OutPoint,
+    },
     Network, SilentPaymentKeyMaterial, SpVersion,
 };
 use std::collections::HashMap;
@@ -179,6 +183,146 @@ pub unsafe extern "C" fn spdk_create_outputs(
     }
 
     BfResult::ok(result)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn spdk_scan_outputs(
+    input_outpoints: *const u8,
+    input_seckeys: *const u8,
+    input_is_taproot: *const u8,
+    n_inputs: usize,
+    scan_seckey32: *const u8,
+    spend_seckey32: *const u8,
+    labels_enabled: u8,
+    extra_labels: *const u32,
+    n_extra_labels: usize,
+    tx_outputs32: *const u8,
+    n_tx_outputs: usize,
+) -> BfResult {
+    if input_outpoints.is_null()
+        || input_seckeys.is_null()
+        || input_is_taproot.is_null()
+        || scan_seckey32.is_null()
+        || spend_seckey32.is_null()
+        || tx_outputs32.is_null()
+        || n_inputs == 0
+        || n_tx_outputs == 0
+        || (n_extra_labels > 0 && extra_labels.is_null())
+    {
+        return BfResult::skip();
+    }
+
+    // Receiver::new unconditionally requires and registers the m = 0 change
+    // label; there is no label-free scanning mode in spdk's API.
+    if labels_enabled == 0 {
+        return BfResult::skip();
+    }
+
+    let outpoints_bytes = slice::from_raw_parts(input_outpoints, n_inputs * OUTPOINT_LEN);
+    let input_seckeys = slice::from_raw_parts(input_seckeys, n_inputs * SECKEY_LEN);
+    let is_taproot = slice::from_raw_parts(input_is_taproot, n_inputs);
+    let scan_seckey_bytes = slice::from_raw_parts(scan_seckey32, SECKEY_LEN);
+    let spend_seckey_bytes = slice::from_raw_parts(spend_seckey32, SECKEY_LEN);
+    let extra_labels = if n_extra_labels == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(extra_labels, n_extra_labels)
+    };
+    let tx_outputs_bytes = slice::from_raw_parts(tx_outputs32, n_tx_outputs * SECKEY_LEN);
+
+    let secp = Secp256k1::new();
+
+    let mut input_pubkeys: Vec<PublicKey> = Vec::with_capacity(n_inputs);
+    let mut outpoints: Vec<OutPoint> = Vec::with_capacity(n_inputs);
+    for i in 0..n_inputs {
+        let seckey = match parse_seckey(&input_seckeys[i * SECKEY_LEN..(i + 1) * SECKEY_LEN]) {
+            Some(sk) => sk,
+            None => return BfResult::fail_with(INVALID_SECKEY),
+        };
+        let pubkey = if is_taproot[i] != 0 {
+            let (xonly, _) = seckey.x_only_public_key(&secp);
+            xonly.public_key(Parity::Even)
+        } else {
+            PublicKey::from_secret_key(&secp, &seckey)
+        };
+        input_pubkeys.push(pubkey);
+
+        let arr: [u8; OUTPOINT_LEN] =
+            match outpoints_bytes[i * OUTPOINT_LEN..(i + 1) * OUTPOINT_LEN].try_into() {
+                Ok(a) => a,
+                Err(_) => return BfResult::skip(),
+            };
+        outpoints.push(OutPoint::from_bytes(arr));
+    }
+
+    let scan_sk = match parse_seckey(scan_seckey_bytes) {
+        Some(sk) => sk,
+        None => return BfResult::fail_with(INVALID_SECKEY),
+    };
+    let spend_sk = match parse_seckey(spend_seckey_bytes) {
+        Some(sk) => sk,
+        None => return BfResult::fail_with(INVALID_SECKEY),
+    };
+    let scan_pk = PublicKey::from_secret_key(&secp, &scan_sk);
+    let spend_pk = PublicKey::from_secret_key(&secp, &spend_sk);
+
+    let mut receiver = match Receiver::new(
+        SpVersion::ZERO,
+        scan_pk,
+        spend_pk,
+        Label::new(scan_sk, 0),
+        Network::Mainnet,
+    ) {
+        Ok(r) => r,
+        Err(_) => return BfResult::fail_with(LABEL_FAIL),
+    };
+    for &m in extra_labels {
+        if receiver.add_label(Label::new(scan_sk, m)).is_err() {
+            return BfResult::fail_with(LABEL_FAIL);
+        }
+    }
+
+    let input_pk_refs: Vec<&PublicKey> = input_pubkeys.iter().collect();
+    let tweak_data = match calculate_tweak_data(&input_pk_refs, &outpoints) {
+        Ok(td) => td,
+        Err(_) => return BfResult::fail_with("SCAN_FAIL"),
+    };
+    let shared_secret = calculate_ecdh_shared_secret(&tweak_data, &scan_sk);
+
+    // Per BIP-352, taproot outputs whose 32-byte witness program is not a valid
+    // x-only public key are ignored when scanning.
+    let parsed_tx_outputs: Vec<XOnlyPublicKey> = (0..n_tx_outputs)
+        .filter_map(|i| {
+            XOnlyPublicKey::from_slice(&tx_outputs_bytes[i * SECKEY_LEN..(i + 1) * SECKEY_LEN]).ok()
+        })
+        .collect();
+    if parsed_tx_outputs.is_empty() {
+        return BfResult::ok(String::new());
+    }
+
+    let found = match receiver.scan_transaction(&shared_secret, &parsed_tx_outputs) {
+        Ok(map) => map,
+        Err(_) => return BfResult::fail_with("SCAN_FAIL"),
+    };
+
+    let mut entries: Vec<String> = Vec::new();
+    for (opt_label, outputs_map) in found {
+        let label_str = match opt_label {
+            Some(label) => hex::encode(label.as_inner().to_be_bytes()),
+            None => "none".to_owned(),
+        };
+        for (xonly, tweak_scalar) in outputs_map {
+            entries.push(format!(
+                "{}:{}:{}",
+                hex::encode(xonly.serialize()),
+                hex::encode(tweak_scalar.to_be_bytes()),
+                label_str
+            ));
+        }
+    }
+
+    entries.sort();
+    BfResult::ok(entries.join(","))
 }
 
 fn parse_seckey(bytes: &[u8]) -> Option<SecretKey> {
