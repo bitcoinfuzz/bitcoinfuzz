@@ -661,6 +661,20 @@ services:
     volumes:
       - ./docker:/app/data
 
+  silentpayments_scan_outputs:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:silentpayments_scan_outputs
+      args:
+        CXXFLAGS: "-DBITCOIN_CORE -DBDK_SP -DSPDK -DSECP256K1"
+        FUZZ: silentpayments_scan_outputs
+    env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
+    volumes:
+      - ./docker:/app/data
+
   bech32_roundtrip:
     build:
       context: .

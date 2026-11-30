@@ -18,6 +18,7 @@ extern "C" {
 #include <assert.h>
 #include <bitcoinfuzz/result.h>
 #include <iomanip>
+#include <map>
 #include <sstream>
 
 #define SECP256K1_PUBKEY_COMPRESSED_LEN 33
@@ -618,6 +619,180 @@ std::optional<std::string> secp256k1_silentpayments_create_outputs(
   return Ok(result);
 }
 
+using SilentPaymentsLabelCache =
+    std::map<std::array<unsigned char, 33>, std::array<unsigned char, 32>>;
+
+const unsigned char *
+secp256k1_silentpayments_label_lookup_cb(const unsigned char *label33,
+                                         const void *label_context) {
+  const auto *cache =
+      static_cast<const SilentPaymentsLabelCache *>(label_context);
+  std::array<unsigned char, 33> key{};
+  std::copy_n(label33, 33, key.begin());
+  const auto it = cache->find(key);
+  if (it == cache->end()) {
+    return nullptr;
+  }
+  return it->second.data();
+}
+
+std::optional<std::string> secp256k1_silentpayments_scan_outputs(
+    const bitcoinfuzz::SilentPaymentsScanOutputsInput &input) {
+  const size_t num_inputs = input.input_seckeys.size() / 32;
+  if (num_inputs == 0 || input.input_outpoints.size() != num_inputs ||
+      input.input_seckeys.size() != num_inputs * 32 ||
+      input.input_is_taproot.size() != num_inputs || input.tx_outputs.empty()) {
+    return Skip();
+  }
+
+  const size_t num_taproot =
+      std::count(input.input_is_taproot.begin(), input.input_is_taproot.end(),
+                 static_cast<uint8_t>(1));
+  std::vector<secp256k1_xonly_pubkey> xonly_pubkeys(num_taproot);
+  std::vector<const secp256k1_xonly_pubkey *> xonly_ptrs;
+  std::vector<secp256k1_pubkey> plain_pubkeys(num_inputs - num_taproot);
+  std::vector<const secp256k1_pubkey *> plain_ptrs;
+  xonly_ptrs.reserve(num_taproot);
+  plain_ptrs.reserve(num_inputs - num_taproot);
+
+  for (size_t i = 0; i < num_inputs; ++i) {
+    const unsigned char *seckey = input.input_seckeys.data() + (i * 32);
+    secp256k1_pubkey pubkey;
+    if (!secp256k1_ec_seckey_verify(secp256k1_ctx, seckey) ||
+        !secp256k1_ec_pubkey_create(secp256k1_ctx, &pubkey, seckey)) {
+      return Fail(SILENTPAYMENTS_INVALID_SECKEY);
+    }
+    if (input.input_is_taproot[i]) {
+      secp256k1_xonly_pubkey *xonly = &xonly_pubkeys[xonly_ptrs.size()];
+      if (!secp256k1_xonly_pubkey_from_pubkey(secp256k1_ctx, xonly, nullptr,
+                                              &pubkey)) {
+        return Fail(SILENTPAYMENTS_INVALID_SECKEY);
+      }
+      xonly_ptrs.push_back(xonly);
+    } else {
+      secp256k1_pubkey *plain = &plain_pubkeys[plain_ptrs.size()];
+      *plain = pubkey;
+      plain_ptrs.push_back(plain);
+    }
+  }
+
+  secp256k1_pubkey unlabeled_spend_pubkey;
+  if (!secp256k1_ec_seckey_verify(secp256k1_ctx, input.scan_seckey.data()) ||
+      !secp256k1_ec_seckey_verify(secp256k1_ctx, input.spend_seckey.data()) ||
+      !secp256k1_ec_pubkey_create(secp256k1_ctx, &unlabeled_spend_pubkey,
+                                  input.spend_seckey.data())) {
+    return Fail(SILENTPAYMENTS_INVALID_SECKEY);
+  }
+
+  SilentPaymentsLabelCache label_cache;
+  if (input.labels_enabled) {
+    auto register_label = [&](uint32_t m) -> bool {
+      secp256k1_silentpayments_label label;
+      std::array<unsigned char, 32> label_tweak{};
+      secp256k1_pubkey labeled_spend;
+      std::array<unsigned char, 33> label33{};
+      if (!secp256k1_silentpayments_recipient_label_create(
+              secp256k1_ctx, &label, label_tweak.data(),
+              input.scan_seckey.data(), m) ||
+          !secp256k1_silentpayments_recipient_create_labeled_spend_pubkey(
+              secp256k1_ctx, &labeled_spend, &unlabeled_spend_pubkey, &label) ||
+          !secp256k1_silentpayments_recipient_label_serialize(
+              secp256k1_ctx, label33.data(), &label)) {
+        return false;
+      }
+      label_cache[label33] = label_tweak;
+      return true;
+    };
+    if (!register_label(0)) {
+      return Fail(SILENTPAYMENTS_LABEL_FAIL);
+    }
+    for (const uint32_t m : input.extra_labels) {
+      if (!register_label(m)) {
+        return Fail(SILENTPAYMENTS_LABEL_FAIL);
+      }
+    }
+  }
+
+  secp256k1_silentpayments_prevouts_summary prevouts_summary;
+  if (!secp256k1_silentpayments_recipient_prevouts_summary_create(
+          secp256k1_ctx, &prevouts_summary, input.outpoint_smallest.data(),
+          xonly_ptrs.empty() ? nullptr : xonly_ptrs.data(), xonly_ptrs.size(),
+          plain_ptrs.empty() ? nullptr : plain_ptrs.data(),
+          plain_ptrs.size())) {
+    return Fail("SCAN_FAIL");
+  }
+
+  // Per BIP-352, taproot outputs whose 32-byte witness program is not a valid
+  // x-only public key are ignored when scanning.
+  std::vector<secp256k1_xonly_pubkey> tx_output_objs;
+  tx_output_objs.reserve(input.tx_outputs.size());
+  for (const auto &raw : input.tx_outputs) {
+    secp256k1_xonly_pubkey pk;
+    if (secp256k1_xonly_pubkey_parse(secp256k1_ctx, &pk, raw.data())) {
+      tx_output_objs.push_back(pk);
+    }
+  }
+  if (tx_output_objs.empty()) {
+    return Ok("");
+  }
+
+  std::vector<const secp256k1_xonly_pubkey *> tx_output_ptrs(
+      tx_output_objs.size());
+  std::vector<secp256k1_silentpayments_found_output> found_objs(
+      tx_output_objs.size());
+  std::vector<secp256k1_silentpayments_found_output *> found_ptrs(
+      tx_output_objs.size());
+  for (size_t i = 0; i < tx_output_objs.size(); ++i) {
+    tx_output_ptrs[i] = &tx_output_objs[i];
+    found_ptrs[i] = &found_objs[i];
+  }
+
+  uint32_t n_found = 0;
+  if (!secp256k1_silentpayments_recipient_scan_outputs(
+          secp256k1_ctx, found_ptrs.data(), &n_found, tx_output_ptrs.data(),
+          tx_output_ptrs.size(), input.scan_seckey.data(), &prevouts_summary,
+          &unlabeled_spend_pubkey,
+          input.labels_enabled ? secp256k1_silentpayments_label_lookup_cb
+                               : nullptr,
+          input.labels_enabled ? &label_cache : nullptr)) {
+    return Fail("SCAN_FAIL");
+  }
+
+  std::vector<std::string> entries;
+  entries.reserve(n_found);
+  for (uint32_t i = 0; i < n_found; ++i) {
+    std::array<unsigned char, 32> output_ser{};
+    if (!secp256k1_xonly_pubkey_serialize(secp256k1_ctx, output_ser.data(),
+                                          &found_objs[i].output)) {
+      return Fail("SCAN_FAIL");
+    }
+    std::string label_str = "none";
+    if (found_objs[i].found_with_label) {
+      std::array<unsigned char, 33> label33{};
+      if (!secp256k1_silentpayments_recipient_label_serialize(
+              secp256k1_ctx, label33.data(), &found_objs[i].label)) {
+        return Fail("SCAN_FAIL");
+      }
+      const auto it = label_cache.find(label33);
+      if (it == label_cache.end()) {
+        return Fail("SCAN_FAIL");
+      }
+      label_str = hex_encode(it->second.data(), it->second.size());
+    }
+    entries.push_back(hex_encode(output_ser.data(), output_ser.size()) + ":" +
+                      hex_encode(found_objs[i].tweak, 32) + ":" + label_str);
+  }
+
+  std::sort(entries.begin(), entries.end());
+  std::string result;
+  for (size_t i = 0; i < entries.size(); ++i) {
+    if (i > 0)
+      result += ",";
+    result += entries[i];
+  }
+  return Ok(result);
+}
+
 } // namespace
 
 namespace bitcoinfuzz {
@@ -694,6 +869,11 @@ Secp256k1::musig2_sign_session(const Musig2SignSessionInput &input) const {
 std::optional<std::string> Secp256k1::silentpayments_create_outputs(
     const SilentPaymentsCreateOutputsInput &input) const {
   return secp256k1_silentpayments_create_outputs(input);
+}
+
+std::optional<std::string> Secp256k1::silentpayments_scan_outputs(
+    const SilentPaymentsScanOutputsInput &input) const {
+  return secp256k1_silentpayments_scan_outputs(input);
 }
 
 } // namespace module
