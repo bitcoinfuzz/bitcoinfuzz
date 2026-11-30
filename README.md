@@ -337,3 +337,5 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - libwally-core: https://github.com/ElementsProject/libwally-core/issues/574
 - NBitcoin: https://github.com/MetacoSA/NBitcoin/issues/1388
 - btcd: https://github.com/btcsuite/btcd/issues/2698
+- spdk: https://github.com/cygnet3/spdk/issues/205
+- bdk-sp: https://github.com/bitcoindevkit/bdk-sp/issues/81
