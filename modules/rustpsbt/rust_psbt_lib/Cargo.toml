@@ -8,4 +8,4 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-psbt-v2 = { git = "https://github.com/rust-bitcoin/rust-psbt.git", rev = "1d5a72f67604217ea176667a7e3810d6432ab99d" }
+psbt-v2 = { git = "https://github.com/rust-bitcoin/rust-psbt.git", rev = "ca1b7e0a3d35a77bb276501ad8420e9f948ed7c3" }
