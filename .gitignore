@@ -1,5 +1,6 @@
 *.a
 *.o
+*.stamp
 build/
 target/
 node_modules/

@@ -9,8 +9,10 @@ CXXFLAGS += -Wall -Wextra -std=c++20 \
 						-I ../../external/libwally-core/_cmake \
 						-I ../../external/libwally-core/src
 
-LIBWALLY_CORE_LIB = ../../external/libwally-core/src/.libs/libwallycore.a
-LIBWALLY_CORE_SECP_LIB = ../../external/libwally-core/src/secp256k1/.libs/libsecp256k1.a
+LIBWALLY_CORE_DIR = ../../external/libwally-core
+LIBWALLY_CORE_LIB = $(LIBWALLY_CORE_DIR)/src/.libs/libwallycore.a
+LIBWALLY_CORE_SECP_LIB = $(LIBWALLY_CORE_DIR)/src/secp256k1/.libs/libsecp256k1.a
+LIBWALLY_CORE_STAMP = libwallycore.stamp
 MAKE = make
 SYMBOL_PREFIX ?= libwallycore
 REDEFINE_SYMS = /tmp/libwallycore_redefine.syms
@@ -22,9 +24,17 @@ ifeq ($(OBJCOPY),)
 $(error objcopy not found. Install with: apt-get install binutils)
 endif
 
-# Build libwally_core with sanitizer flags
-$(LIBWALLY_CORE_LIB):
-	cd ../../external/libwally-core && \
+# Holds the submodule commit and is rewritten only when it changes, so a bump
+# rebuilds libwally instead of linking the archive from the previous commit.
+$(LIBWALLY_CORE_STAMP): FORCE
+	@commit=$$(git -C $(LIBWALLY_CORE_DIR) rev-parse HEAD 2>/dev/null || echo unknown); \
+	[ "$$(cat $@ 2>/dev/null)" = "$$commit" ] || echo "$$commit" > $@
+
+# Build libwally_core with sanitizer flags. Rerun autogen and configure on
+# every rebuild: a tree configured by an older automake fails a plain make.
+# The touch keeps the archive newer than the stamp when nothing recompiled.
+$(LIBWALLY_CORE_LIB): $(LIBWALLY_CORE_STAMP)
+	cd $(LIBWALLY_CORE_DIR) && \
 	./tools/autogen.sh && \
 	./configure \
 		--disable-shared \
@@ -34,6 +44,7 @@ $(LIBWALLY_CORE_LIB):
 		--disable-tests \
 		CFLAGS="-fsanitize=address,fuzzer-no-link -O1" && \
 	$(MAKE)
+	touch $@
 
 # Generate symbol redefine map: prefix every global symbol defined in
 # libwally's vendored libsecp256k1.a (not just secp256k1_*) so they don't
@@ -87,7 +98,7 @@ check-format:
 	clang-format -Werror --fail-on-incomplete-format -n ./module.cpp ./module.h
 
 clean:
-	rm -f *.o *.a secp256k1_symbols.map
-	cd ../../external/libwally-core && $(MAKE) clean || true
+	rm -f *.o *.a secp256k1_symbols.map $(LIBWALLY_CORE_STAMP)
+	cd $(LIBWALLY_CORE_DIR) && $(MAKE) clean || true
 
-.PHONY: all clean format check-format
+.PHONY: all clean format check-format FORCE
