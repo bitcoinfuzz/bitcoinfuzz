@@ -1,7 +1,16 @@
 """Electrum adapter for bitcoinfuzz differential fuzzing."""
 
 from bfresult import fail, ok, skip
+from electrum import constants, segwit_addr
 from electrum.bip32 import BIP32Node
+from electrum.bitcoin import (
+    BitcoinException,
+    OnchainOutputType,
+    address_to_payload,
+    hash160_to_p2pkh,
+    hash160_to_p2sh,
+    hash_to_segwit_addr,
+)
 
 
 def bip32_master_keygen(data):
@@ -38,3 +47,34 @@ def bip32_deserialize_extended_key(data):
         )
     except Exception:
         return fail("INVALID")
+
+
+ADDRESS_PREFIXES = {
+    OnchainOutputType.P2PKH: ("PKH:", hash160_to_p2pkh),
+    OnchainOutputType.P2SH: ("SH:", hash160_to_p2sh),
+    OnchainOutputType.WITVER0_P2WPKH: ("WPKH:", lambda p: hash_to_segwit_addr(p, 0)),
+    OnchainOutputType.WITVER0_P2WSH: ("WSH:", lambda p: hash_to_segwit_addr(p, 0)),
+    OnchainOutputType.WITVER1_P2TR: ("TR:", lambda p: hash_to_segwit_addr(p, 1)),
+}
+
+
+def address_parse(data):
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        return fail("INVALID")
+    # electrum defaults to mainnet, the network the other modules are pinned to
+    try:
+        kind, payload = address_to_payload(text)
+    except BitcoinException:
+        # electrum accepts witness versions 2..16 and non-taproot v1 programs as
+        # addresses but has no output type for them; report the decoded program
+        # with the same tag as the other modules (see driver.cpp).
+        witver, witprog = segwit_addr.decode_segwit_address(
+            constants.net.SEGWIT_HRP, text
+        )
+        if witprog is None:
+            return fail("INVALID")
+        return ok(f"WITNESS_UNKNOWN:v{witver}:{bytes(witprog).hex()}")
+    prefix, encode = ADDRESS_PREFIXES[kind]
+    return ok(prefix + encode(payload))
