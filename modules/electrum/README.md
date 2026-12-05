@@ -15,6 +15,7 @@ pip install -r modules/electrum/requirements.txt
 
 - `bip32_master_keygen`
 - `bip32_deserialize_extended_key`
+- `address_parse`
 
 ## Build
 
