@@ -1,5 +1,3 @@
-use std::ffi::CStr;
-use std::os::raw::c_char;
 use std::str::Utf8Error;
 
 use miniscript::bitcoin::secp256k1;
@@ -9,8 +7,12 @@ use miniscript::{
     Descriptor, DescriptorPublicKey, Miniscript, MiniscriptKey, ScriptContext, Segwitv0, Tap,
 };
 
-unsafe fn c_str_to_str<'a>(input: *const c_char) -> Result<&'a str, Utf8Error> {
-    CStr::from_ptr(input).to_str()
+unsafe fn slice_to_str<'a>(data: *const u8, len: usize) -> Result<&'a str, Utf8Error> {
+    if len == 0 || data.is_null() {
+        return Ok("");
+    }
+    let slice = std::slice::from_raw_parts(data, len);
+    std::str::from_utf8(slice)
 }
 
 /// Port of the `sanity_check` methods removed upstream in rust-miniscript
@@ -44,8 +46,8 @@ fn sanity_check(desc: &Descriptor<DescriptorPublicKey>) -> bool {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rust_miniscript_descriptor_parse(input: *const c_char) -> bool {
-    let Ok(desc) = c_str_to_str(input) else {
+pub unsafe extern "C" fn rust_miniscript_descriptor_parse(data: *const u8, len: usize) -> bool {
+    let Ok(desc) = slice_to_str(data, len) else {
         return false;
     };
 
@@ -57,13 +59,31 @@ pub unsafe extern "C" fn rust_miniscript_descriptor_parse(input: *const c_char) 
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rust_miniscript_miniscript_parse(input: *const c_char) -> bool {
-    let Ok(desc) = c_str_to_str(input) else {
+pub unsafe extern "C" fn rust_miniscript_miniscript_parse(data: *const u8, len: usize) -> bool {
+    let Ok(desc) = slice_to_str(data, len) else {
         return false;
     };
 
     match Miniscript::<String, Segwitv0>::from_str_insane(desc) {
         Err(_) => Miniscript::<String, Tap>::from_str_insane(desc).is_ok(),
         Ok(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_embedded_nul_rejected() {
+        // C-string parsing previously truncated input at the first NUL byte,
+        // causing "pk(02)\0junk" to be parsed as "pk(02)" and erroneously accepted.
+        let input = b"pk(02)\0junk";
+        unsafe {
+            assert!(!rust_miniscript_miniscript_parse(
+                input.as_ptr(),
+                input.len()
+            ));
+        }
     }
 }

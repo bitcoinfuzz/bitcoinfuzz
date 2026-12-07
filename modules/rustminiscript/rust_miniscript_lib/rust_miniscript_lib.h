@@ -1,4 +1,14 @@
-#include <cstdint>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-extern "C" bool rust_miniscript_descriptor_parse(const char *input);
-extern "C" bool rust_miniscript_miniscript_parse(const char *input);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool rust_miniscript_descriptor_parse(const uint8_t *data, size_t len);
+bool rust_miniscript_miniscript_parse(const uint8_t *data, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
