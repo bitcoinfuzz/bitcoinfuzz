@@ -1,1 +1,1 @@
-git+https://github.com/hdwallet-io/python-hdwallet.git@master
+git+https://github.com/hdwallet-io/python-hdwallet.git@ec3837f601dc5b7325c3cfd493d3214790dc6288

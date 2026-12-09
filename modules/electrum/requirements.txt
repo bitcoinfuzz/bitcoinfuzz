@@ -1,2 +1,2 @@
-git+https://github.com/spesmilo/electrum.git@master
-cryptography
+git+https://github.com/spesmilo/electrum.git@5cf81b4cf385edad7fcf1a4dd5e613d4fbdb5276
+cryptography==51.0.1

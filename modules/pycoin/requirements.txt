@@ -1,1 +1,1 @@
-git+https://github.com/richardkiss/pycoin.git@main
+git+https://github.com/richardkiss/pycoin.git@a3a5cafd7741d7ed3e506907a22c3ed7c8f443ce
