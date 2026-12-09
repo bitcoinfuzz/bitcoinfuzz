@@ -184,7 +184,7 @@ jobs:
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "address_parse"
             target: "address_parse"
-            cxxflags: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD -DLIBBITCOIN_SYSTEM"
+            cxxflags: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD -DLIBBITCOIN_SYSTEM -DELECTRUM"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "bech32_roundtrip"
             target: "bech32_roundtrip"

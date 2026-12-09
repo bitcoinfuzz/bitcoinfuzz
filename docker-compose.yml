@@ -205,7 +205,7 @@ services:
       tags:
         - bitcoinfuzz:address_parse
       args:
-        CXXFLAGS: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD -DLIBBITCOIN_SYSTEM"
+        CXXFLAGS: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD -DLIBBITCOIN_SYSTEM -DELECTRUM"
         FUZZ: address_parse
     env_file: .env
     environment:
