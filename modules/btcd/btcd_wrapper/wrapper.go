@@ -805,6 +805,9 @@ func BTCDAddress(data C.ByteArray) C.bf_result {
 	if err != nil {
 		return bfFailWith("INVALID")
 	}
+	if !addr.IsForNet(&chaincfg.MainNetParams) {
+		return bfFailWith("INVALID")
+	}
 
 	var prefix string
 	switch addr.(type) {
