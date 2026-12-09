@@ -16,3 +16,17 @@ spdk_create_outputs(const uint8_t *outpoint36, const uint8_t *input_seckeys,
                     const uint8_t *scan_seckeys, const uint8_t *spend_seckeys,
                     const uint8_t *recipient_is_labeled,
                     const uint32_t *recipient_labels, size_t n_recipients);
+
+// Scans candidate 32-byte x-only P2TR tx_outputs for BIP-352 Silent Payments
+// outputs belonging to (scan_seckey32, spend_seckey32). Skips when
+// labels_enabled is zero because spdk's Receiver always registers the m = 0
+// change label. Returns canonically sorted
+// "<xonly>:<tweak>:<label_tweak_or_none>" entries joined by ",", or fails with
+// "INVALID_SECKEY", "LABEL_FAIL", or "SCAN_FAIL".
+extern "C" bf_result
+spdk_scan_outputs(const uint8_t *input_outpoints, const uint8_t *input_seckeys,
+                  const uint8_t *input_is_taproot, size_t n_inputs,
+                  const uint8_t *scan_seckey32, const uint8_t *spend_seckey32,
+                  uint8_t labels_enabled, const uint32_t *extra_labels,
+                  size_t n_extra_labels, const uint8_t *tx_outputs32,
+                  size_t n_tx_outputs);

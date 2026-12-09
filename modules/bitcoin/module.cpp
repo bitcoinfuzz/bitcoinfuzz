@@ -8,10 +8,13 @@
 #include "util/translation.h"
 const TranslateFn G_TRANSLATION_FUN{nullptr};
 
+#include "addresstype.h"
 #include "base58.h"
 #include "bech32.h"
 #include "blockencodings.h"
 #include "chainparams.h"
+#include "coins.h"
+#include "common/bip352.h"
 #include "consensus/merkle.h"
 #include "consensus/tx_check.h"
 #include "consensus/validation.h"
@@ -1132,6 +1135,113 @@ Bitcoin::bech32_convert_bits(const Bech32ConvertBitsInput &input) const {
   // documents that groups must fit in from_bits and leaves it to its callers;
   // the driver only ever passes groups that do.
   return ok ? Ok("OK:" + HexStr(out)) : Fail("ERR");
+}
+
+std::optional<std::string> Bitcoin::silentpayments_scan_outputs(
+    const SilentPaymentsScanOutputsInput &input) const {
+  const size_t num_inputs = input.input_seckeys.size() / 32;
+  if (num_inputs == 0 || input.input_outpoints.size() != num_inputs ||
+      input.input_seckeys.size() != num_inputs * 32 ||
+      input.input_is_taproot.size() != num_inputs || input.tx_outputs.empty()) {
+    return Skip();
+  }
+
+  // SilentPaymentsReceiver unconditionally registers the m = 0 change label and
+  // does not expose a label-free scanning mode.
+  if (!input.labels_enabled) {
+    return Skip();
+  }
+
+  EnsureECCContextInitialized();
+
+  std::vector<CTxIn> vin;
+  vin.reserve(num_inputs);
+  std::map<COutPoint, Coin> coins;
+  for (size_t i = 0; i < num_inputs; ++i) {
+    const unsigned char *sk_ptr = input.input_seckeys.data() + (i * 32);
+    CKey key;
+    key.Set(sk_ptr, sk_ptr + 32, /*fCompressedIn=*/true);
+    if (!key.IsValid()) {
+      return Fail("INVALID_SECKEY");
+    }
+
+    COutPoint outpoint;
+    SpanReader{std::as_bytes(std::span{input.input_outpoints[i]})} >> outpoint;
+
+    CTxIn txin(outpoint);
+    CScript spk;
+    if (input.input_is_taproot[i]) {
+      const XOnlyPubKey xonly{key.GetPubKey()};
+      spk = GetScriptForDestination(WitnessV1Taproot{xonly});
+      txin.scriptWitness.stack.emplace_back(64, 0x01);
+    } else {
+      const CPubKey pubkey = key.GetPubKey();
+      spk = GetScriptForDestination(WitnessV0KeyHash{pubkey});
+      txin.scriptWitness.stack.emplace_back(71, 0x01);
+      txin.scriptWitness.stack.emplace_back(pubkey.begin(), pubkey.end());
+    }
+    vin.push_back(std::move(txin));
+    coins.emplace(outpoint, Coin(CTxOut(0, spk), /*nHeightIn=*/1,
+                                 /*fCoinBaseIn=*/false));
+  }
+
+  CKey scan_key;
+  scan_key.Set(input.scan_seckey.data(), input.scan_seckey.data() + 32,
+               /*fCompressedIn=*/true);
+  CKey spend_key;
+  spend_key.Set(input.spend_seckey.data(), input.spend_seckey.data() + 32,
+                /*fCompressedIn=*/true);
+  if (!scan_key.IsValid() || !spend_key.IsValid()) {
+    return Fail("INVALID_SECKEY");
+  }
+
+  bip352::SilentPaymentsReceiver receiver(scan_key, spend_key.GetPubKey());
+  for (const uint32_t m : input.extra_labels) {
+    if (m >= 1) {
+      receiver.GenerateLabeledAddress(m);
+    }
+  }
+
+  auto prevouts_summary = bip352::GetSilentPaymentsPrevoutsSummary(vin, coins);
+  if (!prevouts_summary) {
+    return Fail("SCAN_FAIL");
+  }
+
+  std::vector<XOnlyPubKey> tx_outputs;
+  tx_outputs.reserve(input.tx_outputs.size());
+  for (const auto &raw : input.tx_outputs) {
+    tx_outputs.emplace_back(raw);
+  }
+
+  auto found = receiver.Scan(*prevouts_summary, tx_outputs);
+  if (!found) {
+    return Fail("SCAN_FAIL");
+  }
+
+  const auto &labels_map = receiver.GetLabels();
+  std::vector<std::string> entries;
+  entries.reserve(found->size());
+  for (const auto &out : *found) {
+    std::string label_str = "none";
+    if (out.label.has_value()) {
+      const auto it = labels_map.find(*out.label);
+      if (it == labels_map.end()) {
+        return Fail("SCAN_FAIL");
+      }
+      label_str = HexStr(it->second);
+    }
+    entries.push_back(HexStr(out.output) + ":" + HexStr(out.tweak) + ":" +
+                      label_str);
+  }
+
+  std::sort(entries.begin(), entries.end());
+  std::string result;
+  for (size_t i = 0; i < entries.size(); ++i) {
+    if (i > 0)
+      result += ",";
+    result += entries[i];
+  }
+  return Ok(result);
 }
 
 } // namespace module
