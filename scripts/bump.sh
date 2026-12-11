@@ -4,8 +4,9 @@
 #   scripts/bump.sh               list the repositories it can bump
 #   scripts/bump.sh <repo> [ref]  ref: branch, tag or full SHA
 #
-# Pins are submodules (external/<repo>), Cargo git deps with rev, and direct Go
-# deps on a pseudo-version, replaced or not; released versions are left alone.
+# Pins are submodules (external/<repo>), Cargo git deps with rev, direct Go
+# deps on a pseudo-version, replaced or not, and git+ lines pinned to a full SHA
+# in modules/*/requirements.txt; released versions are left alone.
 # Without [ref] it follows the .gitmodules branch or the remote's default branch.
 # cargo, go and jq are needed only when the repository has pins of that kind.
 # It does not commit, since a bump often needs wrapper changes in the same commit.
@@ -84,6 +85,11 @@ cargo_urls() {
     git grep -h -o -E 'git *= *"[^"]+"' -- 'modules/*/Cargo.toml' | sed -E 's/.*"(.*)"/\1/' | sort -u
 }
 
+# Repositories pinned with git+<url>@<ref> in the Python requirements files.
+pip_urls() {
+    git grep -h -o -E 'git\+https://[^@[:space:]]+' -- 'modules/*/requirements.txt' | sed 's/^git+//' | sort -u
+}
+
 # Repositories the go.mod files mention, read as text so that go and jq are
 # needed only to bump one of them.
 go_repos() {
@@ -115,6 +121,7 @@ if [ -z "$name" ]; then
     {
         submodule_paths | xargs -n1 basename
         cargo_urls | xargs -n1 basename | sed 's/\.git$//'
+        pip_urls | xargs -n1 basename | sed 's/\.git$//'
         if have go && have jq; then
             go_pins | awk '{print $2}'
         else
@@ -157,6 +164,22 @@ for url in $(cargo_urls); do
     done
 done
 
+# <requirements.txt> <url> <new rev>
+pip_edits=()
+declare -A pip_touched
+for url in $(pip_urls); do
+    [ "$(basename "$url" .git)" = "$name" ] || continue
+    resolve "$url"
+    for req in $(git grep -l -F "git+$url@" -- 'modules/*/requirements.txt'); do
+        [ -n "${pip_touched[$req]:-}" ] || assert_clean "$req"
+        pip_touched[$req]=1
+        old=$(grep -F "git+$url@" "$req" | sed -n -E 's/.*@([0-9a-f]{40})[[:space:]]*$/\1/p' | head -1)
+        [ -n "$old" ] || die "$req: $url is not pinned to a full SHA"
+        assert_forward "$upstream" "$old"
+        pip_edits+=("$req $url $sha")
+    done
+done
+
 # <go.mod> <kind> <old> <new> <new version> <new commit>
 go_edits=()
 declare -A tidy
@@ -179,7 +202,7 @@ if go_repos | grep -xF -- "$name" >/dev/null; then
     done <<<"$pins"
 fi
 
-[ -n "$sub" ] || [ ${#cargo_edits[@]} -gt 0 ] || [ ${#go_edits[@]} -gt 0 ] ||
+[ -n "$sub" ] || [ ${#cargo_edits[@]} -gt 0 ] || [ ${#pip_edits[@]} -gt 0 ] || [ ${#go_edits[@]} -gt 0 ] ||
     die "nothing pinned from a repository named '$name'; run $0 to list them"
 
 if [ -n "$sub" ]; then
@@ -196,6 +219,14 @@ for edit in "${cargo_edits[@]}"; do
     sed -i -E "\\|\"$url_re\"| s/(rev *= *\")[0-9a-f]+\"/\\1$rev\"/" "$toml"
     (cd "$(dirname "$toml")" && cargo update -q --workspace)
     echo "$toml -> $rev"
+done
+
+for edit in "${pip_edits[@]}"; do
+    read -r req url rev <<<"$edit"
+    changed+=("$req")
+    url_re=$(printf '%s' "$url" | sed 's/[.]/\\./g')
+    sed -i -E "s|(git\\+$url_re@)[0-9a-f]{40}|\\1$rev|" "$req"
+    echo "$req -> $rev"
 done
 
 for moddir in "${!tidy[@]}"; do

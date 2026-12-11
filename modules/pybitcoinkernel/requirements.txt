@@ -1,1 +1,1 @@
-git+https://github.com/stickies-v/py-bitcoinkernel.git@main
+git+https://github.com/stickies-v/py-bitcoinkernel.git@02efd2a18a133deb6f4ebebb4d64bb69af1c914d
