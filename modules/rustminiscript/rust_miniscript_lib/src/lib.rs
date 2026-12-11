@@ -68,9 +68,6 @@ impl MiniscriptKey for DummyKey {
         false
     }
 
-    // Must return false so Segwitv0::check_pk accepts it; Tap works because
-    // from_str_insane uses Tap::check_pk (which only checks !is_uncompressed),
-    // whereas from_str would reject it via Tap::CONSENSUS.validate_pk.
     fn is_x_only_key(&self) -> bool {
         false
     }
@@ -86,7 +83,7 @@ impl MiniscriptKey for DummyKey {
 /// check, so keep applying the old checks to every descriptor. The base type
 /// check restores the old parse-time rejection of non-B top-level scripts,
 /// e.g. `wsh(v:pk(..))`, which upstream no longer does outside taproot.
-fn ms_sanity_check<Pk: MiniscriptKey, Ctx: ScriptContext>(ms: &Miniscript<Pk, Ctx>) -> bool {
+fn ms_sanity_check<Ctx: ScriptContext>(ms: &Miniscript<DescriptorPublicKey, Ctx>) -> bool {
     ms.ty.corr.base == Base::B
         && ms.non_malleable_and_requires_sig()
         && ms.is_non_malleable()
@@ -125,23 +122,12 @@ pub unsafe extern "C" fn rust_miniscript_descriptor_parse(data: *const u8, len: 
 
 #[no_mangle]
 pub unsafe extern "C" fn rust_miniscript_miniscript_parse(data: *const u8, len: usize) -> bool {
-    let Ok(desc) = slice_to_str(data, len) else {
+    let Ok(s) = slice_to_str(data, len) else {
         return false;
     };
 
-    if let Ok(ms) = Miniscript::<DummyKey, Segwitv0>::from_str_insane(desc) {
-        if ms_sanity_check(&ms) {
-            return true;
-        }
-    }
-
-    if let Ok(ms) = Miniscript::<DummyKey, Tap>::from_str_insane(desc) {
-        if ms_sanity_check(&ms) {
-            return true;
-        }
-    }
-
-    false
+    Miniscript::<DummyKey, Segwitv0>::from_str(s).is_ok()
+        || Miniscript::<DummyKey, Tap>::from_str(s).is_ok()
 }
 
 #[cfg(test)]
@@ -161,21 +147,20 @@ mod tests {
         // Tapscript multi_a and Tap context pk()
         assert!(parse("multi_a(1,01,02)"));
         assert!(parse("and_v(v:pk(01),multi_a(1,02,03))"));
-        let tap_pk = Miniscript::<DummyKey, Tap>::from_str_insane("pk(02)").unwrap();
-        assert!(ms_sanity_check(&tap_pk));
+        assert!(Miniscript::<DummyKey, Tap>::from_str("pk(02)").is_ok());
     }
 
     #[test]
     fn test_insane_miniscript_rejected() {
         assert!(!parse("older(1)"));
         assert!(!parse("after(1)"));
-        // Parse structurally in Segwitv0, so rejection comes from ms_sanity_check.
+        // Parse structurally in Segwitv0, so rejection comes from Ctx::SANE in from_str.
         for insane in [
             "sha256(1111111111111111111111111111111111111111111111111111111111111111)",
             "and_v(v:pk(01),and_v(v:older(1),older(4194305)))",
         ] {
-            let ms = Miniscript::<DummyKey, Segwitv0>::from_str_insane(insane).unwrap();
-            assert!(!ms_sanity_check(&ms));
+            assert!(Miniscript::<DummyKey, Segwitv0>::from_str_insane(insane).is_ok());
+            assert!(Miniscript::<DummyKey, Segwitv0>::from_str(insane).is_err());
             assert!(!parse(insane));
         }
     }
