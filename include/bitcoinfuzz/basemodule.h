@@ -103,6 +103,42 @@ struct Bech32ConvertBitsInput {
   std::vector<uint8_t> data;
 };
 
+// Canonical consensus script verification flags for verify_witness_spend.
+// Bit positions match Bitcoin Core and libbitcoinkernel; normalized once in
+// driver.cpp so WITNESS implies P2SH and TAPROOT implies WITNESS | P2SH.
+inline constexpr uint32_t WITNESS_SPEND_FLAG_P2SH = 1U << 0;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_DERSIG = 1U << 2;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_NULLDUMMY = 1U << 4;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_CLTV = 1U << 9;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_CSV = 1U << 10;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_WITNESS = 1U << 11;
+inline constexpr uint32_t WITNESS_SPEND_FLAG_TAPROOT = 1U << 17;
+inline constexpr uint32_t WITNESS_SPEND_FLAGS_MASK =
+    WITNESS_SPEND_FLAG_P2SH | WITNESS_SPEND_FLAG_DERSIG |
+    WITNESS_SPEND_FLAG_NULLDUMMY | WITNESS_SPEND_FLAG_CLTV |
+    WITNESS_SPEND_FLAG_CSV | WITNESS_SPEND_FLAG_WITNESS |
+    WITNESS_SPEND_FLAG_TAPROOT;
+
+// Input for the verify_witness_spend target. Evaluates SegWit v0 (BIP141/143)
+// and Taproot (BIP341/342) witness spends across Bitcoin Core,
+// libbitcoinkernel, and btcd engines with real transaction context and
+// signature checking.
+struct WitnessSpendInput {
+  // Serialized spending transaction (TX_WITH_WITNESS)
+  std::vector<uint8_t> tx_bytes;
+  // Default spent amount in satoshis
+  int64_t spent_amount{1000000};
+  // Default spent scriptPubKey
+  std::vector<uint8_t> spent_script_pubkey;
+  // Optional per-input amounts and scriptPubKeys for multi-input transactions
+  std::vector<int64_t> all_spent_amounts;
+  std::vector<std::vector<uint8_t>> all_spent_spks;
+  // Index of input being verified
+  uint32_t input_index{0};
+  // Normalized consensus script verification flags (WITNESS_SPEND_FLAG_*)
+  uint32_t flags{0};
+};
+
 // Input for the sighash_compute target. Each module is expected to emulate
 // what its interpreter does for an OP_CHECKSIG execution: truncate the script
 // after the n-th executed OP_CODESEPARATOR (using its own script tokenizer),
@@ -149,6 +185,8 @@ public:
   virtual std::optional<bool>
   verify_script(const std::vector<uint8_t> &script_sig,
                 const std::vector<uint8_t> &script_pubkey) const;
+  virtual std::optional<bool>
+  verify_witness_spend(const WitnessSpendInput &input) const;
   virtual std::optional<bool> descriptor_parse(std::string str) const;
   virtual std::optional<bool> miniscript_parse(std::string str) const;
   virtual std::optional<std::string> deserialize_invoice(std::string str) const;
