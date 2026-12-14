@@ -337,3 +337,6 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - libwally-core: https://github.com/ElementsProject/libwally-core/issues/574
 - NBitcoin: https://github.com/MetacoSA/NBitcoin/issues/1388
 - btcd: https://github.com/btcsuite/btcd/issues/2698
+- embit: https://github.com/diybitcoinhardware/embit/issues/201
+- embit: https://github.com/diybitcoinhardware/embit/pull/204
+- embit: https://github.com/diybitcoinhardware/embit/pull/206
