@@ -819,7 +819,7 @@ std::optional<std::string> ParsePSBT(std::span<const uint8_t> buffer,
 
       // Finalized status
       if (!psbt_input.final_script_sig.empty() ||
-          !psbt_input.final_script_witness.IsNull()) {
+          !psbt_input.final_script_witness.empty()) {
         result += "input" + std::to_string(i) + "finalized=1;";
       }
     }
