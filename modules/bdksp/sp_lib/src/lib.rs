@@ -164,7 +164,10 @@ pub unsafe extern "C" fn bdk_sp_create_outputs(
         Err(_) => return BfResult::fail_with("CREATE_FAIL"),
     };
 
-    let payments = create_silentpayment_scriptpubkeys(partial_secret, &sp_codes);
+    let payments = match create_silentpayment_scriptpubkeys(partial_secret, &sp_codes) {
+        Ok(payments) => payments,
+        Err(_) => return BfResult::fail_with("CREATE_FAIL"),
+    };
 
     // The returned map groups the outputs per payment code, with each group in
     // recipient order. Walk the recipients in their original order and take the

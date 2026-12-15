@@ -20,7 +20,7 @@ dependencies = [
 [[package]]
 name = "bdk_sp"
 version = "0.2.0"
-source = "git+https://github.com/bitcoindevkit/bdk-sp?rev=b8dfa1f3f5778d3d87f94298daa7743f0237613b#b8dfa1f3f5778d3d87f94298daa7743f0237613b"
+source = "git+https://github.com/bitcoindevkit/bdk-sp?rev=ca856e50db73da17bf704642364b3369fc7ffb31#ca856e50db73da17bf704642364b3369fc7ffb31"
 dependencies = [
  "bitcoin",
 ]
