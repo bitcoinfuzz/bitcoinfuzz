@@ -110,7 +110,7 @@ fn check_transaction_context_free(tx: &bitcoin::Transaction) -> bool {
     let mut total: u64 = 0;
     for output in &tx.outputs {
         total = match total.checked_add(output.amount.to_sat()) {
-            Some(sum) if sum <= bitcoin::Amount::MAX_MONEY.to_sat() => sum,
+            Some(sum) if sum <= bitcoin::Amount::MAX.to_sat() => sum,
             _ => return false,
         };
     }
@@ -975,6 +975,7 @@ pub unsafe extern "C" fn rust_bitcoin_bip32_deserialize_extended_key(
         Err(_) => return BfResult::fail_with("INVALID"),
     };
     if let Ok(xprv) = Xpriv::from_str(&ext_str) {
+        let xprv = xprv.to_parts();
         //format the result to string
         let result = format_ext_key_common(
             xprv.depth,
@@ -987,6 +988,7 @@ pub unsafe extern "C" fn rust_bitcoin_bip32_deserialize_extended_key(
         BfResult::ok(result)
     } else {
         if let Ok(xpub) = Xpub::from_str(&ext_str) {
+            let xpub = xpub.to_parts();
             //format the result to string
             let result = format_ext_key_common(
                 xpub.depth,

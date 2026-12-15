@@ -11,7 +11,7 @@ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
 [[package]]
 name = "base58ck"
 version = "0.5.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-internals",
  "bitcoin_hashes",
@@ -32,7 +32,7 @@ checksum = "d965446196e3b7decd44aa7ee49e31d630118f90ef12f97900f262eb915c951d"
 [[package]]
 name = "bitcoin"
 version = "0.33.0-beta"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "base58ck",
  "base64",
@@ -56,7 +56,7 @@ dependencies = [
 [[package]]
 name = "bitcoin-addresses"
 version = "0.0.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "base58ck",
  "bech32",
@@ -72,7 +72,7 @@ dependencies = [
 [[package]]
 name = "bitcoin-consensus-encoding"
 version = "1.3.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-internals",
  "hex-conservative",
@@ -81,8 +81,8 @@ dependencies = [
 
 [[package]]
 name = "bitcoin-crypto"
-version = "0.3.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+version = "0.4.0"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "base58ck",
  "bitcoin-internals",
@@ -96,13 +96,13 @@ dependencies = [
 
 [[package]]
 name = "bitcoin-internals"
-version = "0.8.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+version = "0.8.3"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 
 [[package]]
 name = "bitcoin-io"
 version = "0.6.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals",
@@ -112,7 +112,7 @@ dependencies = [
 [[package]]
 name = "bitcoin-key-expression"
 version = "0.1.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "base58ck",
  "bitcoin-crypto",
@@ -120,14 +120,13 @@ dependencies = [
  "bitcoin-network-kind",
  "bitcoin_hashes",
  "hex-conservative",
- "secp256k1",
  "serde",
 ]
 
 [[package]]
 name = "bitcoin-network-kind"
 version = "1.0.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-internals",
  "serde",
@@ -136,21 +135,20 @@ dependencies = [
 [[package]]
 name = "bitcoin-p2p-messages"
 version = "0.1.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals",
  "bitcoin-network-kind",
  "bitcoin-primitives",
- "bitcoin-units",
  "bitcoin_hashes",
  "hex-conservative",
 ]
 
 [[package]]
 name = "bitcoin-primitives"
-version = "0.103.1"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+version = "0.104.0"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals",
@@ -161,8 +159,8 @@ dependencies = [
 
 [[package]]
 name = "bitcoin-taproot-primitives"
-version = "0.1.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+version = "0.2.0"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-crypto",
@@ -174,8 +172,8 @@ dependencies = [
 
 [[package]]
 name = "bitcoin-units"
-version = "0.5.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+version = "0.7.0"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals",
@@ -185,7 +183,7 @@ dependencies = [
 [[package]]
 name = "bitcoin_hashes"
 version = "1.2.0"
-source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=34e6bcf8d721dc3af5177310d00ea71b327f424d#34e6bcf8d721dc3af5177310d00ea71b327f424d"
+source = "git+https://github.com/rust-bitcoin/rust-bitcoin.git?rev=7a1cbe36dd53ba88772179e93d77ba215eff3101#7a1cbe36dd53ba88772179e93d77ba215eff3101"
 dependencies = [
  "bitcoin-consensus-encoding",
  "bitcoin-internals",
