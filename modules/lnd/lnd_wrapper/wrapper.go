@@ -731,6 +731,12 @@ func LndDecodeOnion(data *C.char, length C.int) C.bf_result {
 		return bfFail()
 	}
 
+	// lnd still decodes the pre-TLV legacy hop payload (a leading 0x00 byte),
+	// which BOLT 4 reserves and CLN and LDK reject.
+	if processedPacket.Payload.Type == sphinx.PayloadLegacy {
+		return bfSkip()
+	}
+
 	var sb strings.Builder
 
 	// TLV onion payload
@@ -798,17 +804,6 @@ func LndDecodeOnion(data *C.char, length C.int) C.bf_result {
 			sb.WriteString(fmt.Sprintf("%d", payload.TotalAmtMsat()))
 		}
 
-	} else {
-		// Legacy onion payload
-		sb.WriteString("AMT_TO_FORWARD=")
-		sb.WriteString(fmt.Sprintf("%d", processedPacket.ForwardingInstructions.ForwardAmount))
-		if processedPacket.Action != sphinx.ExitNode {
-			sb.WriteString(";SHORT_CHANNEL_ID=")
-			nextAddr := binary.BigEndian.Uint64(processedPacket.ForwardingInstructions.NextAddress[:])
-			sb.WriteString(fmt.Sprintf("%d", nextAddr))
-		}
-		sb.WriteString(";OUTGOING_CLTV_VALUE=")
-		sb.WriteString(fmt.Sprintf("%d", processedPacket.ForwardingInstructions.OutgoingCltv))
 	}
 
 	if processedPacket.Action == sphinx.MoreHops {
