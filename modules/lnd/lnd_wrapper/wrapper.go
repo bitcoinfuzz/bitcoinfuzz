@@ -87,6 +87,15 @@ func LndDeserializeOffer(cOfferStr *C.char) C.bf_result {
 		// https://github.com/lightning/bolts/pull/1341.
 		case errors.Is(err, bolt12.ErrNonMinimalFeatures):
 			return bfSkip()
+		// lnd rejects text fields holding characters BOLT 1 bans (Cc,
+		// Cf, Cs, Co, Zl, Zp); the others accept them. lnd returns the
+		// same error for malformed UTF-8, so lnd also sits out those
+		// inputs, which every module rejects.
+		// TODO: drop this once the others reject them too, see
+		// https://github.com/ACINQ/eclair/pull/3329 and
+		// https://github.com/ElementsProject/lightning/pull/9398.
+		case errors.Is(err, bolt12.ErrInvalidUTF8):
+			return bfSkip()
 		}
 		return bfFail()
 	}
