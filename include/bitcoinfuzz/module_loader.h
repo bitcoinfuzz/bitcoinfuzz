@@ -200,6 +200,10 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <custommutator/mutators/extended_key.h>
 #endif
 
+#ifdef CUSTOM_MUTATOR_ADDRESS_PARSE
+#include <custommutator/mutators/address_parse.h>
+#endif
+
 #ifdef CUSTOM_MUTATOR_SCHNORR_SIGNATURE
 #include <custommutator/mutators/schnorr_signature.h>
 #endif
@@ -273,6 +277,10 @@ inline void LoadModules([[maybe_unused]] std::shared_ptr<Driver> driver,
 
 #ifdef CUSTOM_MUTATOR_EXTENDED_KEY
   module_logger.addCustomMutator("Extended Key Base58 Custom Mutator");
+#endif
+
+#ifdef CUSTOM_MUTATOR_ADDRESS_PARSE
+  module_logger.addCustomMutator("Address Checksum Custom Mutator");
 #endif
 
 #ifdef CUSTOM_MUTATOR_SCHNORR_SIGNATURE
