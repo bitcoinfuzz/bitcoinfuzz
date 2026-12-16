@@ -1,5 +1,13 @@
 # syntax=docker/dockerfile:1.20
 FROM ubuntu:24.04 AS base
+# Optional Ubuntu mirror (e.g. http://azure.archive.ubuntu.com/ubuntu) that
+# replaces archive.ubuntu.com and security.ubuntu.com. CI sets it because the
+# default US servers have served index entries whose .debs 404.
+ARG UBUNTU_MIRROR
+RUN if [ -n "$UBUNTU_MIRROR" ]; then \
+        sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR%/}/#" \
+            /etc/apt/sources.list.d/ubuntu.sources; \
+    fi
 # llvm-symbolizer devs, python and sodium libs, jre, and node
 RUN --mount=type=cache,target=/var/cache/apt,id=fuzz-apt-cache-base \
     --mount=type=cache,target=/var/lib/apt/lists,id=fuzz-apt-lists-base \
