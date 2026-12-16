@@ -23,6 +23,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # The runner image's packages.microsoft.com repo is not needed and
+          # intermittently returns 403, which makes apt-get update fail.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y clang-19 libclang-rt-19-dev lowdown libsodium-dev
 
