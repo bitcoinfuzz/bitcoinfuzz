@@ -135,13 +135,13 @@ LibbitcoinSystem::deserialize_block(std::span<const uint8_t> buffer) const {
     return Skip();
 
   // Checks if block is malleated or merkleroot is invalid.
-  if (blk_view.identify())
+  if (blk_view.check_guard())
     return Fail("0");
 
   // Checks witness-commitment under BIP141
   chain::context ctx{};
   ctx.flags = chain::flags::bip141_rule;
-  if (blk_view.identify(ctx))
+  if (blk_view.check_guard(ctx))
     return Fail("0");
 
   // Full object reconstruction after identity checks passed.

@@ -228,6 +228,17 @@ inline std::string MakeUnorderedList(const std::vector<std::string>& items)
 }
 
 /**
+ * Check if a string contains any embedded NUL characters
+ */
+[[nodiscard]] inline bool ContainsNUL(std::string_view str) noexcept
+{
+    for (auto c : str) {
+        if (c == 0) return true;
+    }
+    return false;
+}
+
+/**
  * Check if a string does not contain any embedded NUL (\0) characters
  */
 [[nodiscard]] inline bool ContainsNoNUL(std::string_view str) noexcept

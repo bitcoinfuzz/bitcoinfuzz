@@ -8,4 +8,4 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-bitcoinkernel = { git = "https://github.com/sedited/rust-bitcoinkernel.git", rev = "f27eff2051e4e4d153b65fc7273c9a05dcd673fe" }
+bitcoinkernel = { git = "https://github.com/sedited/rust-bitcoinkernel.git", rev = "f46ea3d13dbffda64d58ec9b182a5bad61ab8ed4" }

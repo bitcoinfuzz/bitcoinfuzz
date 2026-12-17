@@ -137,6 +137,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # The runner image's packages.microsoft.com repo is not needed and
+          # intermittently returns 403, which makes apt-get update fail.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y clang-19 libclang-rt-19-dev lowdown libsodium-dev libboost-all-dev npm nodejs quickjs libquickjs
           # libbitcoin-system requires CMake >= 3.30; Ubuntu 24.04 ships 3.28.3.

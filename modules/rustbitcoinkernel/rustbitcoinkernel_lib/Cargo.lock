@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "bitcoinkernel"
 version = "0.3.2"
-source = "git+https://github.com/sedited/rust-bitcoinkernel.git?rev=f27eff2051e4e4d153b65fc7273c9a05dcd673fe#f27eff2051e4e4d153b65fc7273c9a05dcd673fe"
+source = "git+https://github.com/sedited/rust-bitcoinkernel.git?rev=f46ea3d13dbffda64d58ec9b182a5bad61ab8ed4#f46ea3d13dbffda64d58ec9b182a5bad61ab8ed4"
 dependencies = [
  "libbitcoinkernel-sys",
 ]
@@ -29,7 +29,7 @@ checksum = "3a3076410a55c90011c298b04d0cfa770b00fa04e1e3c97d3f6c9de105a03844"
 [[package]]
 name = "libbitcoinkernel-sys"
 version = "0.4.1"
-source = "git+https://github.com/sedited/rust-bitcoinkernel.git?rev=f27eff2051e4e4d153b65fc7273c9a05dcd673fe#f27eff2051e4e4d153b65fc7273c9a05dcd673fe"
+source = "git+https://github.com/sedited/rust-bitcoinkernel.git?rev=f46ea3d13dbffda64d58ec9b182a5bad61ab8ed4#f46ea3d13dbffda64d58ec9b182a5bad61ab8ed4"
 dependencies = [
  "cc",
 ]

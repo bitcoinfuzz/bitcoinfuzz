@@ -16,8 +16,14 @@ ifeq ($(OBJCOPY),)
 $(error objcopy not found. Install with: apt-get install binutils)
 endif
 
+# AFL images keep afl-clang-fast as CC and CXX for the harness, but the Bitcoin
+# Core that libbitcoinkernel-sys builds with cmake needs Clang 19 or newer
+# (CTAD for alias templates). Same knobs as modules/bitcoinkernel/Makefile;
+# only override the compiler when they are set.
 $(RUST_LIB_PATH):
 	cd rustbitcoinkernel_lib && \
+	$(if $(BITCOINKERNEL_CMAKE_CC),CC="$(BITCOINKERNEL_CMAKE_CC)") \
+	$(if $(BITCOINKERNEL_CMAKE_CXX),CXX="$(BITCOINKERNEL_CMAKE_CXX)") \
 	CFLAGS="-fsanitize=address,fuzzer-no-link -ftrivial-auto-var-init=pattern" \
     CXXFLAGS="-fsanitize=address,fuzzer-no-link -ftrivial-auto-var-init=pattern" \
     LDFLAGS="-fsanitize=address,fuzzer-no-link" \
