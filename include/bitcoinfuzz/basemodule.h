@@ -68,6 +68,41 @@ struct SilentPaymentsCreateOutputsInput {
   std::vector<uint32_t> recipient_labels;
 };
 
+// Recipient-side input for BIP-352 Silent Payments output scanning.
+//
+// Input prevout public keys and the recipient's spend public key are derived
+// from 32-byte secret keys inside each module so the fuzzing budget stays in
+// the scanning protocol. tx_outputs carries raw 32-byte x-only pubkeys (which
+// may include invalid/off-curve keys, repeated-k outputs, k-gaps, labeled and
+// unlabeled outputs, and noise).
+struct SilentPaymentsScanOutputsInput {
+  // Serialized 36-byte outpoints (<txid_le:32><vout_le:4>), one per input,
+  // distinct so map-keyed APIs accept them while fuzzing each library's
+  // lexicographic smallest-outpoint selection.
+  std::vector<std::array<uint8_t, 36>> input_outpoints;
+  // Lexicographically smallest 36-byte outpoint among input_outpoints, for
+  // libraries whose API delegates smallest-outpoint selection to the caller.
+  std::array<uint8_t, 36> outpoint_smallest{};
+  // Concatenated 32-byte secret keys of the Silent Payments eligible inputs.
+  std::vector<uint8_t> input_seckeys;
+  // One flag per input key: non-zero for a taproot (x-only) input, zero for a
+  // non-taproot (compressed pubkey) input.
+  std::vector<uint8_t> input_is_taproot;
+  // Recipient's 32-byte scan secret key and 32-byte spend secret key (from
+  // which each module derives B_spend).
+  std::array<uint8_t, 32> scan_seckey{};
+  std::array<uint8_t, 32> spend_seckey{};
+  // When false, no labels are registered (not even m = 0), exercising
+  // label-free scanning paths; modules that unconditionally register m = 0
+  // skip. When true, m = 0 (change label) is always registered alongside every
+  // distinct label integer in extra_labels (all >= 1).
+  bool labels_enabled{false};
+  std::vector<uint32_t> extra_labels;
+  // Raw 32-byte candidate P2TR x-only output pubkeys in transaction order
+  // (1..24 entries, crossing libsecp256k1's LABEL_BATCH_SIZE = 8).
+  std::vector<std::array<uint8_t, 32>> tx_outputs;
+};
+
 // BIP-173/BIP-350 segwit address encode + decode round-trip input.
 //
 // The fields are generated already conformant (witness version 0..16, program
@@ -286,6 +321,8 @@ public:
   musig2_sign_session(const Musig2SignSessionInput &input) const;
   virtual std::optional<std::string> silentpayments_create_outputs(
       const SilentPaymentsCreateOutputsInput &input) const;
+  virtual std::optional<std::string> silentpayments_scan_outputs(
+      const SilentPaymentsScanOutputsInput &input) const;
 
   // Encodes (hrp, witver, program) as a segwit address and decodes the result
   // back with the same implementation. Returns "ENC:FAIL" when the encoder
