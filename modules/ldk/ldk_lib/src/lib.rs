@@ -611,8 +611,11 @@ pub unsafe extern "C" fn ldk_decode_onion(data: *const u8, len: usize) -> BfResu
             }
             Ok(SharedSecret::new(other_key, &node_secret))
         }
+        // Blinded hops need this for the phantom node path key since
+        // lightningdevkit/rust-lightning@c10a0af66. Stub, like
+        // get_receive_auth_key below.
         fn get_expanded_key(&self) -> ExpandedKey {
-            unreachable!()
+            ExpandedKey::new([42; 32])
         }
         fn get_node_id(&self, _recipient: Recipient) -> Result<PublicKey, ()> {
             unreachable!()
