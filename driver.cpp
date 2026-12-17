@@ -813,6 +813,10 @@ void Driver::SchnorrVerifyTarget(std::span<const uint8_t> buffer) const {
 }
 
 void Driver::DecodeOnionTarget(std::span<const uint8_t> buffer) const {
+  // A payment onion is 1366 bytes, after the 32-byte node key.
+  if (buffer.size() < 32 + 1366)
+    return;
+
   std::optional<std::string> last_response{std::nullopt};
   std::string last_module_name;
 
