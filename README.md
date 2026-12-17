@@ -340,3 +340,5 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - embit: https://github.com/diybitcoinhardware/embit/issues/201
 - embit: https://github.com/diybitcoinhardware/embit/pull/204
 - embit: https://github.com/diybitcoinhardware/embit/pull/206
+- lightning-kmp: https://github.com/ACINQ/lightning-kmp/pull/931
+- lightning-kmp: https://github.com/ACINQ/lightning-kmp/pull/932
