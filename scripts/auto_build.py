@@ -150,7 +150,7 @@ def main():
         elif clean_build == "CLEAN":
             clean_by_flags(get_flags(cxxflags))
         else:
-            clean_by_flags(clean_build.split())
+            clean_by_flags([flag.removeprefix("-D") for flag in clean_build.split()])
     else:
         print("No CLEAN_BUILD option specified. Skipping clean step.")
 
