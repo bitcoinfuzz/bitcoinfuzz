@@ -460,6 +460,7 @@ services:
         CXXFLAGS: "-DBITCOIN_CORE -DRUST_BITCOIN -DNBITCOIN -DBITCOINJ -DLIBWALLY_CORE -DPYCOIN -DBITCOINS -DBTCD -DELECTRUM -DCUSTOM_MUTATOR_EXTENDED_KEY -DLIBBITCOIN_SYSTEM"
         FUZZ: bip32_deserialize_extended_key
     environment:
+      MODULES: ${MODULES:-}
       LIBFUZZ_DETECT_LEAKS: 0
       ASAN_OPTIONS: detect_leaks=0
     env_file: .env
@@ -475,6 +476,8 @@ services:
         CXXFLAGS: "-DSECP256K1 -DBTCD -DRUST_BITCOIN"
         FUZZ: decode_ellswift
     env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
     volumes:
       - ./docker:/app/data
 
@@ -501,6 +504,7 @@ services:
         CXXFLAGS: "-DBTCD -DSECP256K1 -DNBITCOIN_SECP256K1 -DRUST_K256 -DCUSTOM_MUTATOR_SCHNORR_SIGNATURE"
         FUZZ: schnorr_verify
     environment:
+      MODULES: ${MODULES:-}
       LIBFUZZ_DETECT_LEAKS: 0
       ASAN_OPTIONS: detect_leaks=0
     env_file: .env
@@ -516,6 +520,8 @@ services:
         CXXFLAGS: "-DLND -DCLIGHTNING -DLDK -DCUSTOM_MUTATOR_ONION"
         FUZZ: decode_onion
     env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
     volumes:
       - ./docker:/app/data
 
@@ -544,6 +550,8 @@ services:
         CXXFLAGS: "-DRUSTREEXO -DUTREEXO"
         FUZZ: stump_modify_add
     env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
     volumes:
       - ./docker:/app/data
   bip32_derive_from_path:
@@ -632,6 +640,11 @@ services:
       args:
         CXXFLAGS: "-DBITCOIN_CORE -DRUSTCRYPTO_AES"
         FUZZ: aes256_cbc
+    env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
+    volumes:
+      - ./docker:/app/data
 
   musig2_sign_session:
     build:
