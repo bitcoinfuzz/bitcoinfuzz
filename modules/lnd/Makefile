@@ -23,7 +23,7 @@ format:
 
 check-format:
 	clang-format -Werror --fail-on-incomplete-format -n ./module.cpp ./module.h
-	cd lnd_wrapper && files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
+	set -e; cd lnd_wrapper; files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
 
 clean:
 	rm -f *.o *.a

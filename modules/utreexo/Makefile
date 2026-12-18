@@ -20,7 +20,7 @@ format:
 
 check-format:
 	clang-format -Werror --fail-on-incomplete-format -n ./module.cpp ./module.h
-	cd utreexo_wrapper && files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
+	set -e; cd utreexo_wrapper; files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
 
 clean:
 	rm -rf *.o *.a utreexo_wrapper/*.so utreexo_wrapper/*.a utreexo_wrapper/*.h
