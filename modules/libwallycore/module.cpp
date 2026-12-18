@@ -24,6 +24,14 @@ namespace {
 // decoder operating directly on the raw PSBT bytes. Used only to
 // disambiguate PSBT_IN_SEQUENCE presence (see V2InputHasExplicitSequence
 // below); everything else about the parse is handled by libwally itself.
+uint64_t ReadLE(const uint8_t *p, size_t bytes) {
+  uint64_t v = 0;
+  for (size_t i = 0; i < bytes; i++) {
+    v |= static_cast<uint64_t>(p[i]) << (8 * i);
+  }
+  return v;
+}
+
 struct CompactSizeResult {
   bool valid = false;
   uint64_t value = 0;
@@ -44,8 +52,7 @@ CompactSizeResult DecodeCompactSize(const uint8_t *data, size_t available) {
     if (available < 3) {
       return r;
     }
-    const uint16_t v =
-        static_cast<uint16_t>(data[1]) | (static_cast<uint16_t>(data[2]) << 8);
+    const uint64_t v = ReadLE(data + 1, 2);
     if (v < 253) {
       return r; // non-canonical
     }
@@ -56,10 +63,7 @@ CompactSizeResult DecodeCompactSize(const uint8_t *data, size_t available) {
     if (available < 5) {
       return r;
     }
-    const uint32_t v = static_cast<uint32_t>(data[1]) |
-                       (static_cast<uint32_t>(data[2]) << 8) |
-                       (static_cast<uint32_t>(data[3]) << 16) |
-                       (static_cast<uint32_t>(data[4]) << 24);
+    const uint64_t v = ReadLE(data + 1, 4);
     if (v < 0x10000u) {
       return r; // non-canonical
     }
@@ -70,10 +74,7 @@ CompactSizeResult DecodeCompactSize(const uint8_t *data, size_t available) {
     if (available < 9) {
       return r;
     }
-    uint64_t v = 0;
-    for (int i = 0; i < 8; i++) {
-      v |= static_cast<uint64_t>(data[1 + i]) << (8 * i);
-    }
+    const uint64_t v = ReadLE(data + 1, 8);
     if (v < 0x100000000ULL) {
       return r; // non-canonical
     }
@@ -84,10 +85,13 @@ CompactSizeResult DecodeCompactSize(const uint8_t *data, size_t available) {
   return r;
 }
 
-// Advances `offset` past one PSBT key-value map (a run of records
-// terminated by a zero-length key). Returns false if the buffer is
+// Reads one PSBT key-value map at `offset` (a run of records terminated by
+// a zero-length key), calling `check(key, value)` for each record and
+// advancing `offset` past the map. Returns false if the buffer is
 // malformed/truncated before reaching the terminator.
-bool SkipPsbtMap(std::span<const uint8_t> buf, size_t &offset) {
+template <typename Check>
+bool ForEachPsbtRecord(std::span<const uint8_t> buf, size_t &offset,
+                       Check check) {
   while (true) {
     if (offset > buf.size()) {
       return false;
@@ -104,6 +108,7 @@ bool SkipPsbtMap(std::span<const uint8_t> buf, size_t &offset) {
     if (keylen.value > buf.size() - offset) {
       return false;
     }
+    const std::span<const uint8_t> key = buf.subspan(offset, keylen.value);
     offset += keylen.value;
 
     const CompactSizeResult vallen =
@@ -115,8 +120,14 @@ bool SkipPsbtMap(std::span<const uint8_t> buf, size_t &offset) {
     if (vallen.value > buf.size() - offset) {
       return false;
     }
+    check(key, buf.subspan(offset, vallen.value));
     offset += vallen.value;
   }
+}
+
+// Advances `offset` past one PSBT key-value map.
+bool SkipPsbtMap(std::span<const uint8_t> buf, size_t &offset) {
+  return ForEachPsbtRecord(buf, offset, [](auto, auto) {});
 }
 
 // Scans the map starting at `offset` (advancing it past the map) for a
@@ -126,57 +137,36 @@ bool PsbtMapHasSingleByteKey(std::span<const uint8_t> buf, size_t &offset,
                              uint8_t key_type,
                              std::vector<uint8_t> *out_value = nullptr) {
   bool found = false;
-  while (true) {
-    if (offset > buf.size()) {
-      return false;
-    }
-    const CompactSizeResult keylen =
-        DecodeCompactSize(buf.data() + offset, buf.size() - offset);
-    if (!keylen.valid) {
-      return false;
-    }
-    offset += keylen.bytes_read;
-    if (keylen.value == 0) {
-      return found; // separator
-    }
-    if (keylen.value > buf.size() - offset) {
-      return false;
-    }
-    const bool is_target = (keylen.value == 1 && buf[offset] == key_type);
-    offset += keylen.value;
-
-    const CompactSizeResult vallen =
-        DecodeCompactSize(buf.data() + offset, buf.size() - offset);
-    if (!vallen.valid) {
-      return false;
-    }
-    offset += vallen.bytes_read;
-    if (vallen.value > buf.size() - offset) {
-      return false;
-    }
-    if (is_target) {
+  const bool ok = ForEachPsbtRecord(buf, offset, [&](auto key, auto value) {
+    if (key.size() == 1 && key[0] == key_type) {
       found = true;
       if (out_value) {
-        out_value->assign(buf.begin() + offset,
-                          buf.begin() + offset + vallen.value);
+        out_value->assign(value.begin(), value.end());
       }
     }
-    offset += vallen.value;
+  });
+  return ok && found;
+}
+
+constexpr uint8_t kPsbtMagic[5] = {'p', 's', 'b', 't', 0xff};
+
+// Checks the PSBT magic and sets `offset` right after it.
+bool SkipPsbtMagic(std::span<const uint8_t> buffer, size_t &offset) {
+  if (buffer.size() < sizeof(kPsbtMagic) ||
+      !std::equal(kPsbtMagic, kPsbtMagic + sizeof(kPsbtMagic),
+                  buffer.begin())) {
+    return false;
   }
+  offset = sizeof(kPsbtMagic);
+  return true;
 }
 
 // Advances `offset` past the global map and the first `target_input_index`
 // input maps, positioning it at the start of the target input's map.
 bool SeekToInputMap(std::span<const uint8_t> buffer, size_t target_input_index,
                     size_t &offset) {
-  static constexpr uint8_t kMagic[5] = {'p', 's', 'b', 't', 0xff};
-  if (buffer.size() < sizeof(kMagic) ||
-      !std::equal(kMagic, kMagic + sizeof(kMagic), buffer.begin())) {
-    return false;
-  }
-  offset = sizeof(kMagic);
-  if (!SkipPsbtMap(buffer, offset)) {
-    return false; // global map
+  if (!SkipPsbtMagic(buffer, offset) || !SkipPsbtMap(buffer, offset)) {
+    return false; // magic or global map
   }
   for (size_t i = 0; i < target_input_index; i++) {
     if (!SkipPsbtMap(buffer, offset)) {
@@ -227,10 +217,7 @@ std::optional<uint32_t> V2InputRawOutputIndex(std::span<const uint8_t> buffer,
       value.size() != 4) {
     return std::nullopt;
   }
-  return static_cast<uint32_t>(value[0]) |
-         (static_cast<uint32_t>(value[1]) << 8) |
-         (static_cast<uint32_t>(value[2]) << 16) |
-         (static_cast<uint32_t>(value[3]) << 24);
+  return static_cast<uint32_t>(ReadLE(value.data(), 4));
 }
 
 // Computes the BIP-370 "effective" lock time for a PSBTv2, mirroring the
