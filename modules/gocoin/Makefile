@@ -21,7 +21,7 @@ format:
 
 check-format:
 	clang-format -Werror --fail-on-incomplete-format -n ./module.cpp ./module.h
-	cd gocoin_wrapper && files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
+	set -e; cd gocoin_wrapper; files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Unformatted files:"; echo "$$files"; exit 1; fi
 
 clean:
 	rm -f *.o *.a gocoin_wrapper/*.a gocoin_wrapper/*.h
