@@ -6,6 +6,7 @@ extern "C" {
 #include <ccan/str/hex/hex.h>
 #include <wally_address.h>
 #include <wally_bip32.h>
+#include <wally_crypto.h>
 #include <wally_psbt.h>
 }
 
@@ -21,9 +22,10 @@ extern "C" {
 
 namespace {
 // Minimal, self-contained CompactSize (Bitcoin's little-endian varint)
-// decoder operating directly on the raw PSBT bytes. Used only to
-// disambiguate PSBT_IN_SEQUENCE presence (see V2InputHasExplicitSequence
-// below); everything else about the parse is handled by libwally itself.
+// decoder operating directly on the raw PSBT bytes, for the few things the
+// parsed struct can't tell (see V2InputHasExplicitSequence and
+// PsbtHasValueLibwallyRefuses below); everything else about the parse is
+// handled by libwally itself.
 uint64_t ReadLE(const uint8_t *p, size_t bytes) {
   uint64_t v = 0;
   for (size_t i = 0; i < bytes; i++) {
@@ -220,6 +222,212 @@ std::optional<uint32_t> V2InputRawOutputIndex(std::span<const uint8_t> buffer,
   return static_cast<uint32_t>(ReadLE(value.data(), 4));
 }
 
+// libwally is stricter than Bitcoin Core in a few places while parsing a PSBT.
+// These aren't bugs on either side, so such PSBTs are skipped instead of
+// compared:
+// - amounts above WALLY_SATOSHI_MAX (21M BTC) in the unsigned tx, UTXOs and
+//   PSBT_OUT_AMOUNT; Core only range-checks them in CheckTransaction, and
+//   BIP 174/370 set no limit
+// - empty script fields (redeem/witness script, final scriptSig, PoR
+//   commitment, witness UTXO scriptPubKey); Core reads an empty CScript
+// - a PoR commitment key with key data; Core keeps it as an unknown key
+// - x-only keys that aren't on the curve in taproot leaf scripts and
+//   derivations; Core reads them as bytes
+// - bits 3-7 set in PSBT_GLOBAL_TX_MODIFIABLE; BIP 370 only defines bits 0-2,
+//   and Core keeps the byte as is
+// - PSBT_GLOBAL_TX_VERSION below 2; BIP 370 asks the Creator for at least 2
+//   but doesn't make it a parse error, and Core reads it as is
+// - PSBT_IN_SIGHASH_TYPE that differs from the sighash byte of a partial
+//   signature; Core doesn't compare them when parsing
+// - a PSBT_GLOBAL_XPUB that isn't an xpub or tpub, or whose depth doesn't
+//   match the length of its derivation path; Core reads both as is
+// These helpers find such values in the raw bytes, so a failed parse can be
+// skipped.
+constexpr uint64_t SATOSHI_MAX = 21000000ULL * 100000000ULL;
+
+bool IsValidXOnlyKey(std::span<const uint8_t> key) {
+  return wally_ec_xonly_public_key_verify(key.data(), key.size()) == WALLY_OK;
+}
+
+// Walks a serialized tx (legacy or segwit) and reports whether an output pays
+// more than SATOSHI_MAX. Stores the input/output counts if requested.
+bool TxHasAmountAboveMax(std::span<const uint8_t> tx, size_t *num_inputs,
+                         size_t *num_outputs) {
+  size_t off = 4; // version
+  if (tx.size() < off + 1) {
+    return false;
+  }
+  if (tx[off] == 0x00 && tx.size() > off + 1 && tx[off + 1] == 0x01) {
+    off += 2; // segwit marker and flag
+  }
+  const CompactSizeResult ins =
+      DecodeCompactSize(tx.data() + off, tx.size() - off);
+  if (!ins.valid) {
+    return false;
+  }
+  off += ins.bytes_read;
+  for (uint64_t i = 0; i < ins.value; i++) {
+    if (tx.size() - off < 36) {
+      return false;
+    }
+    off += 36; // prevout
+    const CompactSizeResult script =
+        DecodeCompactSize(tx.data() + off, tx.size() - off);
+    if (!script.valid || script.value > tx.size() - off - script.bytes_read) {
+      return false;
+    }
+    off += script.bytes_read + script.value;
+    if (tx.size() - off < 4) {
+      return false;
+    }
+    off += 4; // sequence
+  }
+  const CompactSizeResult outs =
+      DecodeCompactSize(tx.data() + off, tx.size() - off);
+  if (!outs.valid) {
+    return false;
+  }
+  off += outs.bytes_read;
+  bool above = false;
+  for (uint64_t i = 0; i < outs.value; i++) {
+    if (tx.size() - off < 8) {
+      return false;
+    }
+    above = above || ReadLE(tx.data() + off, 8) > SATOSHI_MAX;
+    off += 8;
+    const CompactSizeResult script =
+        DecodeCompactSize(tx.data() + off, tx.size() - off);
+    if (!script.valid || script.value > tx.size() - off - script.bytes_read) {
+      return false;
+    }
+    off += script.bytes_read + script.value;
+  }
+  if (num_inputs) {
+    *num_inputs = ins.value;
+  }
+  if (num_outputs) {
+    *num_outputs = outs.value;
+  }
+  return above;
+}
+
+// Whether the raw PSBT has one of the values listed above.
+bool PsbtHasValueLibwallyRefuses(std::span<const uint8_t> buffer) {
+  size_t offset = 0;
+  if (!SkipPsbtMagic(buffer, offset)) {
+    return false;
+  }
+  bool refused = false;
+  size_t num_inputs = 0, num_outputs = 0;
+  const bool global_ok =
+      ForEachPsbtRecord(buffer, offset, [&](auto key, auto value) {
+        if (key[0] == 0x01 && key.size() == 79) {
+          // PSBT_GLOBAL_XPUB: the key holds the serialized xpub (version,
+          // then depth), the value its fingerprint and path
+          constexpr uint8_t kXpub[4] = {0x04, 0x88, 0xb2, 0x1e};
+          constexpr uint8_t kTpub[4] = {0x04, 0x35, 0x87, 0xcf};
+          const auto version = key.subspan(1, 4);
+          refused |= !std::ranges::equal(version, kXpub) &&
+                     !std::ranges::equal(version, kTpub);
+          refused |= !value.empty() && value.size() % 4 == 0 &&
+                     key[5] != value.size() / 4 - 1;
+          return;
+        }
+        if (key.size() != 1) {
+          return;
+        }
+        if (key[0] == 0x00) { // PSBT_GLOBAL_UNSIGNED_TX
+          refused |= TxHasAmountAboveMax(value, &num_inputs, &num_outputs);
+        } else if (key[0] == 0x02 && value.size() == 4) {
+          // PSBT_GLOBAL_TX_VERSION
+          refused |= ReadLE(value.data(), 4) < 2;
+        } else if (key[0] == 0x06 && value.size() == 1) {
+          // PSBT_GLOBAL_TX_MODIFIABLE
+          refused |= (value[0] & ~0x07) != 0;
+        } else if ((key[0] == 0x04 || key[0] == 0x05) && !value.empty()) {
+          // PSBT_GLOBAL_INPUT_COUNT, PSBT_GLOBAL_OUTPUT_COUNT
+          const CompactSizeResult n =
+              DecodeCompactSize(value.data(), value.size());
+          if (n.valid) {
+            (key[0] == 0x04 ? num_inputs : num_outputs) = n.value;
+          }
+        }
+      });
+  if (!global_ok) {
+    return false;
+  }
+  for (size_t i = 0; i < num_inputs; i++) {
+    uint64_t sighash = 0;
+    std::vector<uint8_t> sig_sighashes;
+    const bool ok =
+        ForEachPsbtRecord(buffer, offset, [&](auto key, auto value) {
+          switch (key[0]) {
+          case 0x00: // PSBT_IN_NON_WITNESS_UTXO
+            refused |=
+                key.size() == 1 && TxHasAmountAboveMax(value, nullptr, nullptr);
+            break;
+          case 0x01: // PSBT_IN_WITNESS_UTXO: amount, then scriptPubKey
+            refused |=
+                key.size() == 1 && value.size() > 8 &&
+                (ReadLE(value.data(), 8) > SATOSHI_MAX || value[8] == 0x00);
+            break;
+          case 0x02: // PSBT_IN_PARTIAL_SIG
+            if (!value.empty()) {
+              sig_sighashes.push_back(value.back());
+            }
+            break;
+          case 0x03: // PSBT_IN_SIGHASH_TYPE
+            if (key.size() == 1 && value.size() == 4) {
+              sighash = ReadLE(value.data(), 4);
+            }
+            break;
+          case 0x04: // PSBT_IN_REDEEM_SCRIPT
+          case 0x05: // PSBT_IN_WITNESS_SCRIPT
+          case 0x07: // PSBT_IN_FINAL_SCRIPTSIG
+            refused |= key.size() == 1 && value.empty();
+            break;
+          case 0x09: // PSBT_IN_POR_COMMITMENT
+            refused |= key.size() > 1 || value.empty();
+            break;
+          case 0x15: // PSBT_IN_TAP_LEAF_SCRIPT, key data is the control block
+            refused |= key.size() >= 34 && !IsValidXOnlyKey(key.subspan(2, 32));
+            break;
+          case 0x16: // PSBT_IN_TAP_BIP32_DERIVATION
+            refused |= key.size() == 33 && !IsValidXOnlyKey(key.subspan(1, 32));
+            break;
+          }
+        });
+    if (!ok) {
+      return refused;
+    }
+    refused |= sighash != 0 && std::ranges::any_of(sig_sighashes, [&](auto b) {
+                 return b != sighash;
+               });
+  }
+  for (size_t i = 0; i < num_outputs; i++) {
+    const bool ok =
+        ForEachPsbtRecord(buffer, offset, [&](auto key, auto value) {
+          switch (key[0]) {
+          case 0x00: // PSBT_OUT_REDEEM_SCRIPT
+          case 0x01: // PSBT_OUT_WITNESS_SCRIPT
+            refused |= key.size() == 1 && value.empty();
+            break;
+          case 0x03: // PSBT_OUT_AMOUNT
+            refused |= key.size() == 1 && value.size() == 8 &&
+                       ReadLE(value.data(), 8) > SATOSHI_MAX;
+            break;
+          case 0x07: // PSBT_OUT_TAP_BIP32_DERIVATION
+            refused |= key.size() == 33 && !IsValidXOnlyKey(key.subspan(1, 32));
+            break;
+          }
+        });
+    if (!ok) {
+      return refused;
+    }
+  }
+  return refused;
+}
+
 // Computes the BIP-370 "effective" lock time for a PSBTv2, mirroring the
 // same algorithm used by the Bitcoin Core and rust-psbt modules
 // (v2::Psbt::determine_lock_time). Returns std::nullopt if inputs disagree
@@ -348,6 +556,10 @@ std::optional<std::string> ParsePSBT(std::span<const uint8_t> buffer,
       buffer.data(), buffer.size(),
       WALLY_PSBT_PARSE_FLAG_STRICT | WALLY_PSBT_PARSE_FLAG_COMPLETE, &psbt);
   if (res != WALLY_OK) {
+    // Stricter policy, not a bug: see PsbtHasValueLibwallyRefuses above.
+    if (PsbtHasValueLibwallyRefuses(buffer)) {
+      return Skip();
+    }
     return Fail("INVALID");
   }
   if ((psbt->version == WALLY_PSBT_VERSION_2) != want_v2) {
