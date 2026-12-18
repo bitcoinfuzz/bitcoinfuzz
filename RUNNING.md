@@ -27,7 +27,7 @@ cp .env.example .env
 # edit LIBFUZZ_* entries as needed
 ```
 
-Consult the upstream [libFuzzer](https://llvm.org/docs/LibFuzzer.html#options) docs to better understand the options: 
+Consult the upstream [libFuzzer](https://llvm.org/docs/LibFuzzer.html#options) docs to better understand the options.
 
 ## Run Options
 
@@ -93,6 +93,19 @@ docker run --rm \
 
 > [!NOTE]
 > Replace the bind mount with a named volume if preferred: `docker run ... -v bitcoinfuzz-data:/app/data ...`. Be aware that folder will be created.
+
+Any libFuzzer flag can be passed after the image name. It goes after the
+defaults, so it also overrides them. To change fork mode or leak detection, use
+`LIBFUZZ_FORK` and `LIBFUZZ_DETECT_LEAKS` instead, as they also set
+`ASAN_OPTIONS`:
+
+```bash
+docker run --rm -e FUZZ=script -v "$(pwd)/docker":/app/data bitcoinfuzz:script -ignore_crashes=1
+```
+
+A directory passed this way is read as extra corpus, while new inputs still go
+to `/app/data/<target>/corpus`. A file makes libFuzzer exit; to replay one, see
+[Reproducing Crashes](#reproducing-crashes).
 
 ### Running several targets from one image
 
@@ -253,10 +266,9 @@ entrypoint points at `/app/data/<target>/crash/`. With the default bind mount th
 `./docker/<target>/crash/crash-<sha1>` on the host.
 
 > [!IMPORTANT]
-> The entrypoint always appends `${FUZZ_DATADIR}/corpus` as the last positional argument,
-> so adding a crash file to a normal `docker run` does **not** replay it — libFuzzer keeps
-> fuzzing and treats the extra path as another corpus entry. Override the entrypoint to run
-> the binary directly.
+> The entrypoint always passes `${FUZZ_DATADIR}/corpus`, so adding a crash file to a normal
+> `docker run` does **not** replay it: libFuzzer reads every path as a corpus directory and
+> exits with `Not a directory`. Override the entrypoint to run the binary directly.
 
 ```bash
 docker run --rm \
