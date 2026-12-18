@@ -746,6 +746,12 @@ func LndDecodeOnion(data *C.char, length C.int) C.bf_result {
 		return bfSkip()
 	}
 
+	// btcec reduces a private key >= N modulo N, while CLN and LDK reject it.
+	var keyScalar btcec.ModNScalar
+	if keyScalar.SetByteSlice(buffer[:32]) {
+		return bfSkip()
+	}
+
 	var sb strings.Builder
 
 	// TLV onion payload
