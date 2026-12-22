@@ -14,6 +14,8 @@ public:
   std::optional<std::string> bip32_deserialize_extended_key(
       std::span<const uint8_t> buffer) const override;
   std::optional<std::string> address_parse(std::string str) const override;
+  std::optional<std::string>
+  bech32_convert_bits(const Bech32ConvertBitsInput &input) const override;
   ~Electrum() noexcept override = default;
 };
 
