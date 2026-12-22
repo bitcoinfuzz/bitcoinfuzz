@@ -344,3 +344,6 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - lightning-kmp: https://github.com/ACINQ/lightning-kmp/pull/932
 - spdk: https://github.com/cygnet3/spdk/issues/205
 - bdk-sp: https://github.com/bitcoindevkit/bdk-sp/issues/81
+- Eclair: https://github.com/ACINQ/eclair/issues/3482
+- lightning-kmp: https://github.com/ACINQ/lightning-kmp/issues/936
+- btcd: https://github.com/btcsuite/btcd/issues/2730
