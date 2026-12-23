@@ -1,6 +1,6 @@
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <iostream>
 #include <limits>
@@ -37,7 +37,7 @@ void Driver::VerifyMatchingResponse(std::optional<T> &last_response,
     std::cout << "Result: " << response << std::endl;
     std::cout << "Module: " << last_module_name << std::endl;
     std::cout << "Result: " << *last_response << std::endl;
-    assert(false);
+    std::abort();
   }
 
   LogResponse(module_name, response);
@@ -257,7 +257,7 @@ void Driver::AddressParseTarget(std::span<const uint8_t> buffer) const {
                   << "\n";
         std::cout << "  " << last_name << ": " << *last << "\n";
         std::cout << "  " << module.first << ": " << *res << std::endl;
-        assert(*res == *last);
+        std::abort();
       }
     }
     last = *res;
@@ -332,9 +332,8 @@ void Driver::PSBTParseCompare(std::span<const uint8_t> buffer,
           std::cout << "  " << module.first << " (excerpt): ..."
                     << current.substr(start, context * 2) << "...\n";
         }
+        std::abort();
       }
-
-      assert(*res == *last_response);
     }
     last_response = *res;
     last_module_name = module.first;
@@ -378,8 +377,8 @@ void Driver::AddrV2Target(std::span<const uint8_t> buffer) const {
         std::cout << "Result: " << *res << std::endl;
         std::cout << "Module: " << last_module_name << std::endl;
         std::cout << "Result: " << *last_response << std::endl;
+        std::abort();
       }
-      assert(*res == *last_response);
     }
 #ifdef BTCD
     // Same rule when btcd matches: if it became the baseline, the next
@@ -457,9 +456,8 @@ void Driver::CompactBlocksTarget(std::span<const uint8_t> buffer) const {
         std::cout << "  " << last_module_name << ": " << *last_response << "\n";
         std::cout << "  " << module.first << ": " << comparable_response
                   << "\n";
+        std::abort();
       }
-
-      assert(comparable_response == *last_response);
     }
     last_response = comparable_response;
     last_module_name = module.first;
@@ -943,9 +941,11 @@ void Driver::MerkleRootComputeTarget(std::span<const uint8_t> buffer) const {
       const auto sep{res->rfind(";mutated=")};
       // A non-sentinel response must carry the mutation flag; anything else
       // is a bug in the module wrapper itself.
-      assert(sep != std::string::npos);
+      if (sep == std::string::npos)
+        std::abort();
       const std::string flag{res->substr(sep + 9)};
-      assert(flag == "0" || flag == "1");
+      if (flag != "0" && flag != "1")
+        std::abort();
       root = res->substr(0, sep);
       detected = flag == "1";
     }
@@ -1112,7 +1112,7 @@ void Driver::Musig2KeyAggTarget(std::span<const uint8_t> buffer) const {
   for (auto &module : modules) {
     // nullopt: an input scalar was invalid (rare, symmetric) -> skip.
     // "AGG_FAIL": aggregation itself was rejected -> compared, so an
-    // accept-vs-reject disagreement between modules trips the assert below.
+    // accept-vs-reject disagreement between modules aborts the fuzz worker.
     std::optional<std::string> res{module.second->musig2_key_agg(seckeys)};
     if (!res.has_value())
       continue;
@@ -1265,7 +1265,7 @@ void Driver::SilentPaymentsCreateOutputsTarget(
   for (auto &module : modules) {
     // Rejections are reported as sentinels ("INVALID_SECKEY", "CREATE_FAIL")
     // rather than as nullopt, so they are compared like any other response and
-    // an accept-vs-reject disagreement between modules trips the assert.
+    // an accept-vs-reject disagreement between modules aborts the fuzz worker.
     // nullopt is left for modules that do not implement the target at all.
     std::optional<std::string> res{
         module.second->silentpayments_create_outputs(input)};
@@ -1568,7 +1568,7 @@ void Driver::Bech32ConvertBitsTarget(std::span<const uint8_t> buffer) const {
                 << module.first << "!" << "\n";
       std::cout << "  " << last_module_name << ": " << *last_response << "\n";
       std::cout << "  " << module.first << ": " << *res << std::endl;
-      assert(*res == *last_response);
+      std::abort();
     }
     last_response = *res;
     last_module_name = module.first;
@@ -1649,7 +1649,7 @@ void Driver::Bech32RoundtripTarget(std::span<const uint8_t> buffer) const {
                 << module.first << "!" << "\n";
       std::cout << "  " << last_module_name << ": " << *last_response << "\n";
       std::cout << "  " << module.first << ": " << *res << std::endl;
-      assert(*res == *last_response);
+      std::abort();
     }
     last_response = *res;
     last_module_name = module.first;
@@ -1757,7 +1757,7 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->Bech32ConvertBitsTarget(buffer);
   } else {
     std::cout << "Unknown target: " << target << std::endl;
-    assert(false);
+    std::abort();
   }
 };
 
