@@ -49,6 +49,15 @@ def bip32_deserialize_extended_key(data):
         return fail("INVALID")
 
 
+def bech32_convert_bits(data):
+    # data is from_bits, to_bits and pad, one byte each, then the groups to regroup.
+    from_bits, to_bits, pad = data[0], data[1], data[2] != 0
+    out = segwit_addr.convertbits(data[3:], from_bits, to_bits, pad)
+    if out is None:
+        return fail("ERR")
+    return ok("OK:" + bytes(out).hex())
+
+
 ADDRESS_PREFIXES = {
     OnchainOutputType.P2PKH: ("PKH:", hash160_to_p2pkh),
     OnchainOutputType.P2SH: ("SH:", hash160_to_p2sh),
