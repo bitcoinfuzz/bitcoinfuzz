@@ -914,6 +914,13 @@ func BTCDBip32MasterKeygen(data C.ByteArray) C.bf_result {
 	return bfOk(masterKey.String())
 }
 
+// seckeyOverflows reports whether a private key is >= N. btcec.PrivKeyFromBytes
+// reduces such a key modulo N, while secp256k1, k256 and NBitcoin reject it.
+func seckeyOverflows(privKeyBytes []byte) bool {
+	var key btcec.ModNScalar
+	return key.SetByteSlice(privKeyBytes)
+}
+
 //export BTCDSignSchnorr
 func BTCDSignSchnorr(privKey C.ByteArray, hash C.ByteArray, aux C.ByteArray) C.bf_result {
 	privKeyBytes := C.GoBytes(unsafe.Pointer(privKey.data), privKey.length)
@@ -923,6 +930,11 @@ func BTCDSignSchnorr(privKey C.ByteArray, hash C.ByteArray, aux C.ByteArray) C.b
 	// Ensure we have exactly 32 bytes for the aux data
 	var auxArray [32]byte
 	copy(auxArray[:], auxBytes)
+
+	// btcec would sign with the key reduced modulo N; the others skip it.
+	if seckeyOverflows(privKeyBytes) {
+		return bfSkip()
+	}
 
 	priv, _ := btcec.PrivKeyFromBytes(privKeyBytes)
 
@@ -1023,6 +1035,12 @@ func BTCDSchnorrVerify(buffer C.ByteArray, hash C.ByteArray, sig C.ByteArray) C.
 	privkeyBytes := C.GoBytes(unsafe.Pointer(buffer.data), buffer.length)
 	hashBytes := C.GoBytes(unsafe.Pointer(hash.data), hash.length)
 	sigBytes := C.GoBytes(unsafe.Pointer(sig.data), sig.length)
+
+	// btcec would verify against the key reduced modulo N, so a key >= N can
+	// return VALID where secp256k1, k256 and NBitcoin return INVALID.
+	if seckeyOverflows(privkeyBytes) {
+		return bfSkip()
+	}
 
 	_, pubkey := btcec.PrivKeyFromBytes(privkeyBytes)
 
