@@ -1,9 +1,13 @@
-// Generate synthetic seeds for P-521 public-key derivation and SEC1 parsing.
+// Generate synthetic seeds for the three shared-API P-521 targets.
+// Signatures use Go's native ECDSA signer; no reference crypto is implemented here.
 package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"math/big"
@@ -15,6 +19,15 @@ const SCALAR_SIZE = 66
 
 func scalar(value *big.Int) []byte {
 	return value.FillBytes(make([]byte, SCALAR_SIZE))
+}
+
+func verification(pubkey, hash, signature []byte) []byte {
+	data := make([]byte, 2+2*SCALAR_SIZE+len(pubkey)+len(hash))
+	binary.LittleEndian.PutUint16(data, uint16(len(pubkey)))
+	copy(data[2:], signature)
+	copy(data[2+2*SCALAR_SIZE:], pubkey)
+	copy(data[2+2*SCALAR_SIZE+len(pubkey):], hash)
+	return data
 }
 
 func generate(output string) error {
@@ -55,6 +68,7 @@ func generate(output string) error {
 	}
 
 	x, y := curve.ScalarBaseMult(scalar(one))
+	private := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: curve, X: x, Y: y}, D: one}
 	compressed := elliptic.MarshalCompressed(curve, x, y)
 	uncompressed := elliptic.Marshal(curve, x, y)
 	hybrid := bytes.Clone(uncompressed)
@@ -85,14 +99,62 @@ func generate(output string) error {
 		}
 	}
 
-	for _, target := range []string{"private_to_public_key", "pubkey_parse"} {
+	for _, size := range []int{0, 1, 64, 65, 66, 67, 128, 1024} {
+		hash := make([]byte, size)
+		for i := range hash {
+			hash[i] = byte(i*17 + size)
+		}
+		r, s, err := ecdsa.Sign(rand.Reader, private, hash)
+		if err != nil {
+			return err
+		}
+		signature := append(scalar(r), scalar(s)...)
+		for _, point := range points[2:4] {
+			name := fmt.Sprintf("valid-%s-hash-%d", point.name, size)
+			if err := put("ecdsa_verify", name, verification(point.data, hash, signature)); err != nil {
+				return err
+			}
+		}
+		otherS := append(scalar(r), scalar(new(big.Int).Sub(order, s))...)
+		if err := put("ecdsa_verify", fmt.Sprintf("valid-opposite-s-hash-%d", size), verification(compressed, hash, otherS)); err != nil {
+			return err
+		}
+		changed := bytes.Clone(signature)
+		changed[len(changed)-1] ^= 1
+		if err := put("ecdsa_verify", fmt.Sprintf("invalid-signature-hash-%d", size), verification(compressed, hash, changed)); err != nil {
+			return err
+		}
+		if size == 67 {
+			if err := put("ecdsa_verify", "invalid-hybrid-signature", verification(hybrid, hash, make([]byte, 2*SCALAR_SIZE))); err != nil {
+				return err
+			}
+			for _, point := range points {
+				if err := put("ecdsa_verify", "point-"+point.name, verification(point.data, hash, signature)); err != nil {
+					return err
+				}
+			}
+			for _, value := range []struct {
+				name string
+				data *big.Int
+			}{{"zero", new(big.Int)}, {"order", order}} {
+				for component := range 2 {
+					invalid := bytes.Clone(signature)
+					copy(invalid[component*SCALAR_SIZE:], scalar(value.data))
+					if err := put("ecdsa_verify", fmt.Sprintf("invalid-component-%d-%s", component, value.name), verification(compressed, hash, invalid)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	for _, target := range []string{"private_to_public_key", "pubkey_parse", "ecdsa_verify"} {
 		fmt.Printf("p521_%s: %d synthetic seeds\n", target, counts[target])
 	}
 	return nil
 }
 
 func main() {
-	output := flag.String("output", "corpora", "parent directory for the target corpora")
+	output := flag.String("output", "corpora", "parent directory for the three target corpora")
 	flag.Parse()
 	if err := generate(*output); err != nil {
 		fmt.Fprintln(os.Stderr, err)

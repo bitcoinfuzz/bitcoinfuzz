@@ -15,6 +15,8 @@ extern "C" {
 
 bf_result GoStdlibP521PrivateToPublicKey(GoStdlibBytes secret);
 bf_result GoStdlibP521PubkeyParse(GoStdlibBytes pubkey);
+bf_result GoStdlibP521ECDSAVerify(GoStdlibBytes pubkey, GoStdlibBytes hash,
+                                  GoStdlibBytes signature);
 
 #ifdef __cplusplus
 }

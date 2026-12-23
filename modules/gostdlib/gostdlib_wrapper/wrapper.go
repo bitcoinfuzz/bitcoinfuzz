@@ -8,10 +8,14 @@ import "C"
 
 import (
 	"crypto/ecdh"
+	"crypto/ecdsa"
 	"crypto/elliptic"
 	"encoding/hex"
+	"math/big"
 	"unsafe"
 )
+
+const P521_SCALAR_SIZE = 66
 
 // The C++ adapter bounds lengths to int. These read-only views are never retained.
 func borrow(input C.GoStdlibBytes) []byte {
@@ -61,6 +65,33 @@ func GoStdlibP521PubkeyParse(pubkey C.GoStdlibBytes) C.bf_result {
 		return bfInvalid()
 	}
 	return bfOk(hex.EncodeToString(elliptic.Marshal(curve, x, y)))
+}
+
+//export GoStdlibP521ECDSAVerify
+func GoStdlibP521ECDSAVerify(pubkey, hash, signature C.GoStdlibBytes) C.bf_result {
+	sig := borrow(signature)
+	if len(sig) != 2*P521_SCALAR_SIZE {
+		return bfInvalid()
+	}
+
+	curve := elliptic.P521()
+	encoded := borrow(pubkey)
+	x, y := elliptic.Unmarshal(curve, encoded)
+	if x == nil {
+		x, y = elliptic.UnmarshalCompressed(curve, encoded)
+	}
+	if x == nil {
+		return bfInvalid()
+	}
+
+	key := ecdsa.PublicKey{Curve: curve, X: x, Y: y}
+	var r, s big.Int
+	r.SetBytes(sig[:P521_SCALAR_SIZE])
+	s.SetBytes(sig[P521_SCALAR_SIZE:])
+	if !ecdsa.Verify(&key, borrow(hash), &r, &s) {
+		return bfInvalid()
+	}
+	return bfOk("VALID")
 }
 
 func main() {}

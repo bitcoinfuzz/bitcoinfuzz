@@ -29,8 +29,9 @@ namespace bitcoinfuzz {
 namespace module {
 P521Lib::P521Lib()
     : BaseModule("P521"),
-      context_(p521_context_create(), &p521_context_destroy) {
-  if (!context_) {
+      context_(p521_context_create(), &p521_context_destroy),
+      scratch_(p521_scratch_create(), &p521_scratch_destroy) {
+  if (!context_ || !scratch_) {
     throw std::bad_alloc();
   }
 }
@@ -55,6 +56,20 @@ P521Lib::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
     return Fail("INVALID");
   }
   return serialize_pubkey(context_.get(), packed);
+}
+
+std::optional<std::string>
+P521Lib::p521_ecdsa_verify(std::span<const uint8_t> pubkey,
+                           std::span<const uint8_t> hash,
+                           std::span<const uint8_t> signature) const {
+  if (signature.size() != P521_SIGNATURE_SIZE) {
+    return Fail("INVALID");
+  }
+  return ::p521_ecdsa_verify(context_.get(), scratch_.get(), signature.data(),
+                             hash.data(), hash.size(), pubkey.data(),
+                             pubkey.size())
+             ? Ok("VALID")
+             : Fail("INVALID");
 }
 } // namespace module
 } // namespace bitcoinfuzz

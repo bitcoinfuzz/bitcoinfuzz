@@ -88,8 +88,8 @@ ifneq ($(findstring -DBITCOINS,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/bitcoins/module.a
 endif
 
-# Add custom mutator module
-ifneq (,$(filter -DCUSTOM_MUTATOR%,$(BASE_CXXFLAGS) $(CXXFLAGS)))
+# P-521's header-only mutator calls the P521 module, not custommutator/module.a.
+ifneq (,$(filter-out -DCUSTOM_MUTATOR_P521_SIGNATURE,$(filter -DCUSTOM_MUTATOR%,$(BASE_CXXFLAGS) $(CXXFLAGS))))
 	MODULES += custommutator/module.a
 endif
 

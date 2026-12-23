@@ -656,6 +656,28 @@ void Driver::P521PubkeyParseTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+void Driver::P521ECDSAVerifyTarget(std::span<const uint8_t> buffer) const {
+  // u16le public-key length || raw r||s[132] || SEC1 public key || digest.
+  constexpr size_t HEADER_SIZE = 2 + P521_SIGNATURE_SIZE;
+  if (buffer.size() < HEADER_SIZE)
+    return;
+  const size_t pubkey_size = size_t{buffer[0]} | (size_t{buffer[1]} << 8);
+  if (pubkey_size > buffer.size() - HEADER_SIZE)
+    return;
+  const auto signature = buffer.subspan(2, P521_SIGNATURE_SIZE);
+  const auto pubkey = buffer.subspan(HEADER_SIZE, pubkey_size);
+  const auto hash = buffer.subspan(HEADER_SIZE + pubkey_size);
+  std::optional<std::string> last_response;
+  std::string last_module_name;
+  for (const auto &module : modules) {
+    auto res = module.second->p521_ecdsa_verify(pubkey, hash, signature);
+    if (!res.has_value())
+      continue;
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "P-521 ECDSA verification failed");
+  }
+}
+
 void Driver::SignCompactTarget(std::span<const uint8_t> buffer) const {
   FuzzedDataProvider provider(buffer.data(), buffer.size());
   if (buffer.size() < 64)
@@ -1738,6 +1760,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->P521PrivateToPublicKeyTarget(buffer);
   } else if (target == "p521_pubkey_parse") {
     this->P521PubkeyParseTarget(buffer);
+  } else if (target == "p521_ecdsa_verify") {
+    this->P521ECDSAVerifyTarget(buffer);
   } else if (target == "sign_compact") {
     this->SignCompactTarget(buffer);
   } else if (target == "sign_der") {

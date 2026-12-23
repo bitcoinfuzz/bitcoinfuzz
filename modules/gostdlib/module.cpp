@@ -28,5 +28,16 @@ GoStdlib::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
     return Fail("INVALID");
   return TakeResult(GoStdlibP521PubkeyParse(Borrow(pubkey)));
 }
+
+std::optional<std::string>
+GoStdlib::p521_ecdsa_verify(std::span<const uint8_t> pubkey,
+                            std::span<const uint8_t> hash,
+                            std::span<const uint8_t> signature) const {
+  if (pubkey.size() > MAX_FFI_INPUT_SIZE || hash.size() > MAX_FFI_INPUT_SIZE ||
+      signature.size() > MAX_FFI_INPUT_SIZE)
+    return Fail("INVALID");
+  return TakeResult(
+      GoStdlibP521ECDSAVerify(Borrow(pubkey), Borrow(hash), Borrow(signature)));
+}
 } // namespace module
 } // namespace bitcoinfuzz

@@ -18,6 +18,8 @@ constexpr size_t SHACHAIN_SECRET_SIZE = 32;
 constexpr size_t SHACHAIN_INDEX_SIZE = 6;
 
 constexpr size_t P521_SCALAR_SIZE = 66;
+constexpr size_t P521_SIGNATURE_SIZE = 132;
+constexpr size_t P521_COMPRESSED_SIZE = 67;
 constexpr size_t P521_UNCOMPRESSED_SIZE = 133;
 
 struct Musig2Tweak {
@@ -239,6 +241,12 @@ public:
   p521_private_to_public_key(std::span<const uint8_t> secret) const;
   virtual std::optional<std::string>
   p521_pubkey_parse(std::span<const uint8_t> pubkey) const;
+  // Raw 132-byte r||s, arbitrary caller-provided digest (no hashing here).
+  // Returns "VALID" or "INVALID"; both low and high s are accepted.
+  virtual std::optional<std::string>
+  p521_ecdsa_verify(std::span<const uint8_t> pubkey,
+                    std::span<const uint8_t> hash,
+                    std::span<const uint8_t> signature) const;
   virtual std::optional<std::string>
   sign_compact(std::span<const uint8_t> buffer,
                std::span<const uint8_t> hash) const;

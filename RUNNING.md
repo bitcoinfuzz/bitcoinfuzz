@@ -181,54 +181,67 @@ CXXFLAGS="-DBITCOIN_CORE -DRUST_BITCOIN" ./scripts/auto_build.py
 
 ### P-521 targets
 
-These targets integrate key derivation and SEC1 parsing from
+These targets integrate the shared public-API subset of
 [p521-exp's differential harness](https://github.com/Davidson-Souza/p521-exp/tree/155bd1c10d5bc6cf402217fe081f4dc638a8f039/tests/fuzz).
-Both use `GO_STDLIB`, `P521`, and `OPENSSL`; the Go module uses the standard
+All three use `GO_STDLIB`, `P521`, and `OPENSSL`; the Go module uses the standard
 library, not `roasbeef/libp521`.
 
 | Target | Input bytes |
 | --- | --- |
 | `p521_private_to_public_key` | Exactly 66-byte big-endian private key; other lengths are compared as rejections |
 | `p521_pubkey_parse` | Raw SEC1 public key, including malformed encodings |
+| `p521_ecdsa_verify` | Concatenated `u16le(pubkey_length)`, `r[66]`, `s[66]`, SEC1 public key, and remaining digest bytes |
 
-The targets compare lowercase hex of the uncompressed 133-byte SEC1 point,
-or `INVALID`.
+The key targets compare lowercase hex of the uncompressed 133-byte SEC1 point,
+or `INVALID`. Verification compares `VALID`/`INVALID`, passes the digest unchanged
+(including empty digests), and accepts both high and low s through the native
+verifiers. Truncated verification frames are ignored before calling the modules.
 
 OpenSSL intentionally supports X9.62 hybrid points (`0x06`/`0x07`); Go and
 p521-exp reject them. [SEC 1 v2 §2.3.4](https://www.secg.org/sec1-v2.pdf) specifies
 `0x02`/`0x03` compressed points and `0x04` uncompressed points, while OpenSSL
 [documents its hybrid extension](https://docs.openssl.org/master/man1/openssl-ec/).
 Only successful OpenSSL results using that extension are skipped in its adapter;
-native hybrid rejections remain compared. The corpus retains hybrids.
+native hybrid rejections remain compared. The corpus and mutator retain hybrids.
 
 ```bash
 CC=clang CXX=clang++ \
-  CXXFLAGS="-DGO_STDLIB -DP521 -DOPENSSL" \
+  CXXFLAGS="-DGO_STDLIB -DP521 -DOPENSSL -DCUSTOM_MUTATOR_P521_SIGNATURE" \
   ./scripts/auto_build.py
 GOTOOLCHAIN=go1.26.10 go run scripts/generate_p521_corpus.go \
   -output /tmp/p521-corpora
-ASAN_OPTIONS=detect_leaks=0 FUZZ=p521_pubkey_parse \
-  ./bitcoinfuzz /tmp/p521-corpora/p521_pubkey_parse \
+ASAN_OPTIONS=detect_leaks=0 FUZZ=p521_ecdsa_verify \
+  ./bitcoinfuzz /tmp/p521-corpora/p521_ecdsa_verify \
   -runs=1000 -seed=521 -max_len=4096
 ```
 
-Select the other target with `FUZZ` and its matching corpus directory.
+Select either other target with `FUZZ` and its matching corpus directory. The
+signature mutator only re-signs for `p521_ecdsa_verify`. It leaves roughly
+three quarters of libFuzzer's raw mutations unrepaired, preserving malformed
+inputs and avoiding unnecessary signing work. The remaining mutations use
+p521-exp's native signer with fresh synthetic keys, when the frame fits.
+
+A quarter of those freshly generated signatures are corrupted by flipping one
+bit, zeroing r or s, or setting an invalid high bit in either scalar. The frame,
+public key, and digest stay intact so these negative cases reach the native
+verifiers. The mutator reuses the instrumented `P521` module and its context;
+it does not need the secp256k1 mutator archive.
 Use synthetic keys only: saved corpus and failure artifacts contain input bytes.
 
-The generator creates 21 seeds covering scalar boundaries, compressed and
-uncompressed points, and malformed/hybrid encodings. CI generates and replays
-these corpora because the public corpora repository does not yet contain the new
-targets. They use the formats above, not the upstream harness's operation/flags
-format.
+The generator creates 69 seeds covering scalar boundaries, compressed and
+uncompressed points, malformed/hybrid encodings, digest lengths, signature
+rejections, and both s forms. CI generates and replays these corpora because the
+public corpora repository does not yet contain the new targets. They use the
+formats above, not the upstream harness's operation/flags format.
 
 Compose services have the same names. To seed their persistent directories:
 
 ```bash
-for target in p521_private_to_public_key p521_pubkey_parse; do
+for target in p521_private_to_public_key p521_pubkey_parse p521_ecdsa_verify; do
   mkdir -p "docker/$target/corpus"
   cp /tmp/p521-corpora/"$target"/* "docker/$target/corpus/"
 done
-docker compose up p521_pubkey_parse --build
+docker compose up p521_ecdsa_verify --build
 ```
 
 On hosts where ASan reports a shadow-memory mapping collision at startup, add

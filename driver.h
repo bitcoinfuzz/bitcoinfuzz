@@ -67,6 +67,7 @@ public:
   void PubkeyParseTarget(std::span<const uint8_t> buffer) const;
   void P521PrivateToPublicKeyTarget(std::span<const uint8_t> buffer) const;
   void P521PubkeyParseTarget(std::span<const uint8_t> buffer) const;
+  void P521ECDSAVerifyTarget(std::span<const uint8_t> buffer) const;
   void SignCompactTarget(std::span<const uint8_t> buffer) const;
   void SignDerTarget(std::span<const uint8_t> buffer) const;
   void SignVerifyTarget(std::span<const uint8_t> buffer) const;

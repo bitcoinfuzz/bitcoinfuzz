@@ -2,9 +2,11 @@
 
 #include <array>
 #include <bitcoinfuzz/result.h>
+#include <climits>
 #include <memory>
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
+#include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/params.h>
@@ -15,10 +17,12 @@ namespace {
 using bitcoinfuzz::Fail;
 using bitcoinfuzz::Ok;
 using bitcoinfuzz::P521_SCALAR_SIZE;
+using bitcoinfuzz::P521_SIGNATURE_SIZE;
 using bitcoinfuzz::P521_UNCOMPRESSED_SIZE;
 using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using Context = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)>;
 using Number = std::unique_ptr<BIGNUM, decltype(&BN_clear_free)>;
+using Signature = std::unique_ptr<ECDSA_SIG, decltype(&ECDSA_SIG_free)>;
 
 struct ImportContext {
   Context context{EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr),
@@ -136,6 +140,59 @@ OpenSSL::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
   if (is_hybrid(pubkey))
     return Skip();
   return serialize_public_key(key.get());
+}
+
+std::optional<std::string>
+OpenSSL::p521_ecdsa_verify(std::span<const uint8_t> pubkey,
+                           std::span<const uint8_t> hash,
+                           std::span<const uint8_t> signature) const {
+  ERR_clear_error();
+  // The provider's ECDSA implementation passes the digest length as an int.
+  if (signature.size() != P521_SIGNATURE_SIZE || hash.size() > INT_MAX) {
+    return Fail("INVALID");
+  }
+  Key key = import_public_key(pubkey);
+  if (!key) {
+    return Fail("INVALID");
+  }
+  Context context(EVP_PKEY_CTX_new_from_pkey(nullptr, key.get(), nullptr),
+                  EVP_PKEY_CTX_free);
+  if (!context || EVP_PKEY_public_check(context.get()) != 1) {
+    return Fail("INVALID");
+  }
+
+  Number r(BN_bin2bn(signature.data(), P521_SCALAR_SIZE, nullptr),
+           BN_clear_free);
+  Number s(
+      BN_bin2bn(signature.data() + P521_SCALAR_SIZE, P521_SCALAR_SIZE, nullptr),
+      BN_clear_free);
+  Signature parsed(ECDSA_SIG_new(), ECDSA_SIG_free);
+  if (!r || !s || !parsed ||
+      ECDSA_SIG_set0(parsed.get(), r.get(), s.get()) != 1) {
+    return Fail("INVALID");
+  }
+  r.release();
+  s.release();
+
+  // Convert r||s through OpenSSL's ASN.1 encoder; do not normalize either
+  // scalar.
+  std::array<uint8_t, P521_SIGNATURE_SIZE + 16> der;
+  const int der_length = i2d_ECDSA_SIG(parsed.get(), nullptr);
+  if (der_length <= 0 || static_cast<size_t>(der_length) > der.size()) {
+    return Fail("INVALID");
+  }
+  uint8_t *cursor = der.data();
+  if (i2d_ECDSA_SIG(parsed.get(), &cursor) != der_length ||
+      EVP_PKEY_verify_init(context.get()) != 1) {
+    return Fail("INVALID");
+  }
+  // No digest algorithm is selected: EVP verifies the supplied digest verbatim.
+  constexpr uint8_t EMPTY_DIGEST = 0;
+  const uint8_t *digest = hash.empty() ? &EMPTY_DIGEST : hash.data();
+  if (EVP_PKEY_verify(context.get(), der.data(), der_length, digest,
+                      hash.size()) != 1)
+    return Fail("INVALID");
+  return is_hybrid(pubkey) ? Skip() : Ok("VALID");
 }
 
 } // namespace module
