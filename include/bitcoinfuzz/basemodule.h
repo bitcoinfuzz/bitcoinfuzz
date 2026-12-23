@@ -17,6 +17,9 @@ constexpr uint8_t SHACHAIN_GENERATE = 0x03;
 constexpr size_t SHACHAIN_SECRET_SIZE = 32;
 constexpr size_t SHACHAIN_INDEX_SIZE = 6;
 
+constexpr size_t P521_SCALAR_SIZE = 66;
+constexpr size_t P521_UNCOMPRESSED_SIZE = 133;
+
 struct Musig2Tweak {
   bool is_xonly{false};
   std::array<uint8_t, 32> tweak{};
@@ -230,6 +233,10 @@ public:
   // that accept-vs-reject and accepted-point divergences both surface.
   virtual std::optional<std::string>
   pubkey_parse(std::span<const uint8_t> buffer) const;
+  // P-521 uses 66-byte big-endian private keys.
+  // Returns uncompressed SEC1 as lowercase hex, or "INVALID".
+  virtual std::optional<std::string>
+  p521_private_to_public_key(std::span<const uint8_t> secret) const;
   virtual std::optional<std::string>
   sign_compact(std::span<const uint8_t> buffer,
                std::span<const uint8_t> hash) const;

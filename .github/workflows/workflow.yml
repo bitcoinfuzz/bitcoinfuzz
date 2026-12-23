@@ -141,6 +141,9 @@ jobs:
           ONLY_MODULES=1 \
           ./scripts/auto_build.py
 
+      - name: Generate P-521 seed corpora
+        run: GOTOOLCHAIN=go1.26.10 go run scripts/generate_p521_corpus.go -output corpora
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -152,6 +155,7 @@ jobs:
             NBitcoin.CppBridge.so
             NBitcoinSecp256k1.CppBridge.so
             build.env
+            corpora/p521_*/
             external/secp256k1/include/
           if-no-files-found: error
           include-hidden-files: true
@@ -268,6 +272,10 @@ jobs:
           - corpus: "pubkey_parse"
             target: "pubkey_parse"
             cxxflags: "-DSECP256K1 -DRUST_K256 -DDECRED_SECP256K1"
+            asan_options: "detect_leaks=0:detect_container_overflow=0"
+          - corpus: "p521_private_to_public_key"
+            target: "p521_private_to_public_key"
+            cxxflags: "-DGO_STDLIB -DP521 -DOPENSSL"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "sign_compact"
             target: "sign_compact"

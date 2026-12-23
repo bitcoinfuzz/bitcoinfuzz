@@ -631,6 +631,19 @@ void Driver::PubkeyParseTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+void Driver::P521PrivateToPublicKeyTarget(
+    std::span<const uint8_t> buffer) const {
+  std::optional<std::string> last_response;
+  std::string last_module_name;
+  for (const auto &module : modules) {
+    auto res = module.second->p521_private_to_public_key(buffer);
+    if (!res.has_value())
+      continue;
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "P-521 private-to-public key failed");
+  }
+}
+
 void Driver::SignCompactTarget(std::span<const uint8_t> buffer) const {
   FuzzedDataProvider provider(buffer.data(), buffer.size());
   if (buffer.size() < 64)
@@ -1709,6 +1722,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->PrivateToPublicKeyTarget(buffer);
   } else if (target == "pubkey_parse") {
     this->PubkeyParseTarget(buffer);
+  } else if (target == "p521_private_to_public_key") {
+    this->P521PrivateToPublicKeyTarget(buffer);
   } else if (target == "sign_compact") {
     this->SignCompactTarget(buffer);
   } else if (target == "sign_der") {

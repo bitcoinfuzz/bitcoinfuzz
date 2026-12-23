@@ -6,4 +6,42 @@ package main
 */
 import "C"
 
+import (
+	"crypto/ecdh"
+	"encoding/hex"
+	"unsafe"
+)
+
+// The C++ adapter bounds lengths to int. These read-only views are never retained.
+func borrow(input C.GoStdlibBytes) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(input.data)), int(input.length))
+}
+
+// C.CBytes allocates with malloc; TakeResult releases the result with free.
+func bfOk(value string) C.bf_result {
+	return C.bf_result{
+		status: C.BF_OK,
+		data:   (*C.char)(C.CBytes(unsafe.Slice(unsafe.StringData(value), len(value)))),
+		len:    C.size_t(len(value)),
+	}
+}
+
+func bfInvalid() C.bf_result {
+	const reason = "INVALID"
+	return C.bf_result{
+		status: C.BF_FAIL,
+		data:   (*C.char)(C.CBytes(unsafe.Slice(unsafe.StringData(reason), len(reason)))),
+		len:    C.size_t(len(reason)),
+	}
+}
+
+//export GoStdlibP521PrivateToPublicKey
+func GoStdlibP521PrivateToPublicKey(secret C.GoStdlibBytes) C.bf_result {
+	key, err := ecdh.P521().NewPrivateKey(borrow(secret))
+	if err != nil {
+		return bfInvalid()
+	}
+	return bfOk(hex.EncodeToString(key.PublicKey().Bytes()))
+}
+
 func main() {}

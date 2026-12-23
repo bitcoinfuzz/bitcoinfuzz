@@ -156,6 +156,10 @@ contains the module-specific build commands, dependencies, and notes.
 | [BlueWallet SilentPayments](https://github.com/BlueWallet/SilentPayments) | `BLUEWALLET_SP` | [modules/bluewalletsp/README.md](./modules/bluewalletsp/README.md) |
 | [spdk](https://github.com/cygnet3/spdk) | `SPDK` | [modules/spdk/README.md](./modules/spdk/README.md) |
 
+The three P-521 modules compare public-key derivation through their public APIs.
+See [P-521 targets](./RUNNING.md#p-521-targets) for the input format, corpus
+generation, and the intentionally excluded upstream protocols.
+
 ### Utreexo Modules
 
 | Module | CXXFLAGS define | Instructions |

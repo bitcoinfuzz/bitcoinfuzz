@@ -232,6 +232,7 @@ helpers/%.o: helpers/%.cpp helpers/%.h
 
 format:
 	clang-format -i include/bitcoinfuzz/*.h include/bitcoinfuzz/*.cpp driver.cpp driver.h main.cpp helpers/*.cpp helpers/*.h
+	gofmt -w scripts/generate_p521_corpus.go
 
 format-all: format
 	$(MAKE) -C custommutator format
@@ -239,6 +240,7 @@ format-all: format
 
 check-format:
 	clang-format -Werror --fail-on-incomplete-format -n include/bitcoinfuzz/*.h include/bitcoinfuzz/*.cpp driver.cpp driver.h main.cpp helpers/*.cpp helpers/*.h
+	@test -z "$$(gofmt -l scripts/generate_p521_corpus.go)" || { echo "Unformatted: scripts/generate_p521_corpus.go"; exit 1; }
 
 check-format-all:
 	@EXIT_CODE=0; \

@@ -179,6 +179,57 @@ To build outside of Docker (useful for local debugging), execute `auto_build.py`
 CXXFLAGS="-DBITCOIN_CORE -DRUST_BITCOIN" ./scripts/auto_build.py
 ```
 
+### P-521 targets
+
+This target integrates public-key derivation from
+[p521-exp's differential harness](https://github.com/Davidson-Souza/p521-exp/tree/155bd1c10d5bc6cf402217fe081f4dc638a8f039/tests/fuzz).
+It uses `GO_STDLIB`, `P521`, and `OPENSSL`; the Go module uses the standard
+library, not `roasbeef/libp521`.
+
+| Target | Input bytes |
+| --- | --- |
+| `p521_private_to_public_key` | Exactly 66-byte big-endian private key; other lengths are compared as rejections |
+
+The target compares lowercase hex of the uncompressed 133-byte SEC1 point,
+or `INVALID`.
+
+```bash
+CC=clang CXX=clang++ \
+  CXXFLAGS="-DGO_STDLIB -DP521 -DOPENSSL" \
+  ./scripts/auto_build.py
+GOTOOLCHAIN=go1.26.10 go run scripts/generate_p521_corpus.go \
+  -output /tmp/p521-corpora
+ASAN_OPTIONS=detect_leaks=0 FUZZ=p521_private_to_public_key \
+  ./bitcoinfuzz /tmp/p521-corpora/p521_private_to_public_key \
+  -runs=1000 -seed=521 -max_len=4096
+```
+
+Use synthetic keys only: saved corpus and failure artifacts contain input bytes.
+
+The generator creates 10 synthetic seeds covering scalar boundaries and invalid
+lengths. CI generates and replays this corpus because the public corpora
+repository does not yet contain the new target. It uses the format above,
+not the upstream harness's operation/flags format.
+
+The Compose service has the same name. To seed its persistent directory:
+
+```bash
+mkdir -p docker/p521_private_to_public_key/corpus
+cp /tmp/p521-corpora/p521_private_to_public_key/* \
+  docker/p521_private_to_public_key/corpus/
+docker compose up p521_private_to_public_key --build
+```
+
+On hosts where ASan reports a shadow-memory mapping collision at startup, add
+`LDFLAGS=-no-pie` to the build command. Leak detection is disabled here for the
+embedded Go runtime, consistently with the other Go-backed targets.
+
+This is not the full upstream 14-operation harness: internal field/scalar
+arithmetic, combined-multiplication equations, custom Schnorr, HD derivation,
+ElligatorSquared, framed SHAKE/ECDH, and signature-byte equality are not included.
+The requested libraries do not expose matching public APIs for these operations;
+the adapters do not reconstruct them.
+
 ### Option 5 - AFL++ in Docker
 
 The repository also ships an AFL++ image that builds the same target/module set

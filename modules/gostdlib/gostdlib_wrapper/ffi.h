@@ -9,4 +9,14 @@ typedef struct {
   int length;
 } GoStdlibBytes;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bf_result GoStdlibP521PrivateToPublicKey(GoStdlibBytes secret);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif // BITCOINFUZZ_GOSTDLIB_FFI_H
