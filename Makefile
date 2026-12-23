@@ -145,6 +145,18 @@ ifneq ($(findstring -DRUSTCRYPTO_AES,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/rustcryptoaes/module.a
 endif
 
+ifneq ($(findstring -DPYSHRINCS,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/pyshrincs/module.a
+endif
+
+ifneq ($(findstring -DSHRINCS_C,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/shrincsc/module.a
+endif
+
+ifneq ($(findstring -DHASHCOVER,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/hashcover/module.a
+endif
+
 ifneq ($(findstring -DBDK_SP,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/bdksp/module.a
 endif
@@ -172,7 +184,7 @@ ifneq ($(filter -DNBITCOIN_SECP256K1,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 endif
 
 # Check for Python-based modules and add Python-related flags.
-ifneq (,$(filter -DELECTRUM -DPYBITCOINKERNEL -DPYCOIN -DPYHDWALLET,$(BASE_CXXFLAGS) $(CXXFLAGS)))
+ifneq (,$(filter -DELECTRUM -DPYBITCOINKERNEL -DPYCOIN -DPYHDWALLET -DPYSHRINCS,$(BASE_CXXFLAGS) $(CXXFLAGS)))
   PYTHON_LDFLAGS := $(shell python3-config --ldflags --embed)
   PYTHON_HELPERS := helpers/pybridge.o
 endif

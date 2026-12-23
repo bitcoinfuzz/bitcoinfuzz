@@ -106,6 +106,9 @@ jobs:
           -DRUST_PSBT \
           -DRUST_MUSIG2 \
           -DRUSTCRYPTO_AES \
+          -DPYSHRINCS \
+          -DSHRINCS_C \
+          -DHASHCOVER \
           -DBDK_SP \
           -DBLUEWALLET_SP \
           -DSPDK \
@@ -387,7 +390,7 @@ jobs:
         run: |
           # run-fuzz.sh links the fuzzer against this runner's system Python, so
           # the enabled wrappers' packages must be installed there.
-          for module in pycoin pyhdwallet electrum pybitcoinkernel; do
+          for module in pycoin pyhdwallet electrum pybitcoinkernel pyshrincs; do
             if [[ " ${{ matrix.test.cxxflags }} " == *" -D${module^^} "* ]]; then
               # py-bitcoinkernel builds Bitcoin Core's kernel, which finds Boost
               # through CMake; the runner's Boost 1.86 isn't on CMake's path.

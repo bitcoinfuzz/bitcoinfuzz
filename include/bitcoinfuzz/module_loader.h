@@ -156,6 +156,18 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <modules/rustcryptoaes/module.h>
 #endif
 
+#ifdef PYSHRINCS
+#include <modules/pyshrincs/module.h>
+#endif
+
+#ifdef SHRINCS_C
+#include <modules/shrincsc/module.h>
+#endif
+
+#ifdef HASHCOVER
+#include <modules/hashcover/module.h>
+#endif
+
 #ifdef BDK_SP
 #include <modules/bdksp/module.h>
 #endif

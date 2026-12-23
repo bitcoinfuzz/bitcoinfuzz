@@ -82,6 +82,8 @@ SUBMODULES_BY_FLAG = {
     "LIBWALLY_CORE": ["external/libwally-core"],
     "BITCOIN_CORE": ["external/bitcoin-core"],
     "LIBBITCOIN_SYSTEM": ["external/libbitcoin-system", "external/secp256k1"],
+    "SHRINCS_C": ["external/shrincs-c"],
+    "HASHCOVER": ["external/hashcover"],
 }
 
 def ensure_submodules_for_flags(flags, quiet: bool):

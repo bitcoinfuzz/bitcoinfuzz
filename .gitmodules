@@ -33,3 +33,16 @@
 	url = https://github.com/bitcoinfuzz/libbitcoin-system.git
 	ignore = dirty
 	branch = master
+
+[submodule "external/shrincs-c"]
+	path = external/shrincs-c
+	url = https://github.com/21Fruits/shrincs-c.git
+	ignore = dirty
+	branch = main
+
+[submodule "external/hashcover"]
+	path = external/hashcover
+	url = https://github.com/bitcoin-hashcover/bitcoin.git
+	ignore = dirty
+	branch = p2mr-checkshrincs
+	shallow = true
