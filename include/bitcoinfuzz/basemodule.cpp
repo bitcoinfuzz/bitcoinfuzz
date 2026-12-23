@@ -259,4 +259,9 @@ std::optional<std::string> BaseModule::bech32_convert_bits(
   return std::nullopt;
 }
 
+std::optional<std::string>
+BaseModule::shrincs_sign(const ShrincsSignInput & /*input*/) const {
+  return std::nullopt;
+}
+
 } // namespace bitcoinfuzz

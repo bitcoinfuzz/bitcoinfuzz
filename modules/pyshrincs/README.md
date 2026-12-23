@@ -7,6 +7,11 @@ shrincs-bip is not packaged at that commit, so it is installed from the
 [ekzyis/shrincs-bip](https://github.com/ekzyis/shrincs-bip), which adds a
 `pyproject.toml` on top of it and changes nothing else.
 
+Used by the `shrincs_sign` target. The reference implementation is
+deliberately naive: every `shrincs_sign` input costs at least one XMSS root
+computation in pure Python. Leave it out with `MODULES=` for fast fuzzing and
+replay the findings with it.
+
 ## Dependencies
 
 ```bash

@@ -3,6 +3,8 @@
 Upstream: [21Fruits/shrincs-c](https://github.com/21Fruits/shrincs-c), pinned
 as the `external/shrincs-c` submodule.
 
+Used by the `shrincs_sign` target.
+
 ## Build
 
 ```bash
