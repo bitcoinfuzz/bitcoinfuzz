@@ -21,3 +21,6 @@ extern "C" bf_result nbitcoinsecp256k1_ecdh(const uint8_t *buffer,
 extern "C" bf_result
 nbitcoinsecp256k1_schnorr_verify(const uint8_t *private_key_32,
                                  const uint8_t *hash_32, const uint8_t *sig_64);
+
+extern "C" bf_result nbitcoinsecp256k1_pubkey_parse(const uint8_t *data,
+                                                    size_t len);

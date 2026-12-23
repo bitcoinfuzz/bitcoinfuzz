@@ -192,6 +192,28 @@ public static unsafe class Bridge
         }
     }
 
+    // Returns "OK:" plus the compressed key, or "ERR" on rejection, like the
+    // secp256k1 and decred modules. No GCScope here, ECPubKey has no
+    // finalizer, so there is nothing for a forced GC to clean up.
+    [UnmanagedCallersOnly(EntryPoint = "nbitcoinsecp256k1_pubkey_parse")]
+    public static BfResult PubkeyParse(IntPtr dataPtr, nuint dataLen)
+    {
+        try
+        {
+            var pubKeySpan = new ReadOnlySpan<byte>((void*)dataPtr, (int)dataLen);
+            if (!ECPubKey.TryCreate(pubKeySpan, Context.Instance, out _, out var pubKey))
+            {
+                return BfResult.Fail("ERR");
+            }
+
+            return BfResult.Ok("OK:" + HexEncode(pubKey.ToBytes(true)));
+        }
+        catch
+        {
+            return BfResult.Fail();
+        }
+    }
+
     private static string HexEncode(byte[] data) => Convert.ToHexString(data).ToLowerInvariant();
 
     private static ReadOnlySpan<byte> NormalizeHashToCurveOrder(ReadOnlySpan<byte> hashSpan)
