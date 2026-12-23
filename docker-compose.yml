@@ -411,6 +411,22 @@ services:
     volumes:
       - ./docker:/app/data
 
+  p521_pubkey_parse:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:p521_pubkey_parse
+      args:
+        CXXFLAGS: "-DGO_STDLIB -DP521 -DOPENSSL"
+        FUZZ: p521_pubkey_parse
+    environment:
+      MODULES: ${MODULES:-}
+      LIBFUZZ_DETECT_LEAKS: 0
+      ASAN_OPTIONS: detect_leaks=0
+    env_file: .env
+    volumes:
+      - ./docker:/app/data
+
   sign_der:
     build:
       context: .

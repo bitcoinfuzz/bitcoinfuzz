@@ -48,6 +48,13 @@ Key import_key(OSSL_PARAM key_parameter, int selection) {
   return owned_key;
 }
 
+Key import_public_key(std::span<const uint8_t> pubkey) {
+  return import_key(OSSL_PARAM_construct_octet_string(
+                        OSSL_PKEY_PARAM_PUB_KEY,
+                        const_cast<uint8_t *>(pubkey.data()), pubkey.size()),
+                    EVP_PKEY_PUBLIC_KEY);
+}
+
 std::optional<std::string> serialize_public_key(EVP_PKEY *key) {
   std::array<uint8_t, P521_UNCOMPRESSED_SIZE> encoded;
   size_t length = 0;
@@ -68,6 +75,14 @@ std::optional<std::string> serialize_public_key(EVP_PKEY *key) {
     hex[2 * i + 1] = HEX[encoded[i] & 0x0f];
   }
   return Ok(std::move(hex));
+}
+
+// OpenSSL supports X9.62 hybrids; Go and p521-exp reject them under SEC1 v2
+// section 2.3.4. Only successful native results using that extension are
+// skipped.
+bool is_hybrid(std::span<const uint8_t> pubkey) {
+  return pubkey.size() == P521_UNCOMPRESSED_SIZE &&
+         (pubkey[0] == 0x06 || pubkey[0] == 0x07);
 }
 
 } // namespace
@@ -102,6 +117,24 @@ OpenSSL::p521_private_to_public_key(std::span<const uint8_t> secret) const {
   if (!check || EVP_PKEY_private_check(check.get()) != 1) {
     return Fail("INVALID");
   }
+  return serialize_public_key(key.get());
+}
+
+std::optional<std::string>
+OpenSSL::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
+  ERR_clear_error();
+  // The native SEC1 decoder deliberately retains hybrid-point acceptance.
+  Key key = import_public_key(pubkey);
+  if (!key) {
+    return Fail("INVALID");
+  }
+  Context check(EVP_PKEY_CTX_new_from_pkey(nullptr, key.get(), nullptr),
+                EVP_PKEY_CTX_free);
+  if (!check || EVP_PKEY_public_check(check.get()) != 1) {
+    return Fail("INVALID");
+  }
+  if (is_hybrid(pubkey))
+    return Skip();
   return serialize_public_key(key.get());
 }
 

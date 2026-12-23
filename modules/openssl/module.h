@@ -10,6 +10,8 @@ public:
   OpenSSL();
   std::optional<std::string>
   p521_private_to_public_key(std::span<const uint8_t> secret) const override;
+  std::optional<std::string>
+  p521_pubkey_parse(std::span<const uint8_t> pubkey) const override;
 };
 
 } // namespace module

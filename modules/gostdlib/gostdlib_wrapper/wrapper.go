@@ -8,6 +8,7 @@ import "C"
 
 import (
 	"crypto/ecdh"
+	"crypto/elliptic"
 	"encoding/hex"
 	"unsafe"
 )
@@ -42,6 +43,24 @@ func GoStdlibP521PrivateToPublicKey(secret C.GoStdlibBytes) C.bf_result {
 		return bfInvalid()
 	}
 	return bfOk(hex.EncodeToString(key.PublicKey().Bytes()))
+}
+
+//export GoStdlibP521PubkeyParse
+func GoStdlibP521PubkeyParse(pubkey C.GoStdlibBytes) C.bf_result {
+	encoded := borrow(pubkey)
+	key, err := ecdh.P521().NewPublicKey(encoded)
+	if err == nil {
+		return bfOk(hex.EncodeToString(key.Bytes()))
+	}
+
+	// crypto/ecdh only accepts uncompressed SEC1; elliptic also exposes
+	// compressed SEC1 decoding. Neither API accepts hybrid encodings.
+	curve := elliptic.P521()
+	x, y := elliptic.UnmarshalCompressed(curve, encoded)
+	if x == nil {
+		return bfInvalid()
+	}
+	return bfOk(hex.EncodeToString(elliptic.Marshal(curve, x, y)))
 }
 
 func main() {}

@@ -46,5 +46,15 @@ P521Lib::p521_private_to_public_key(std::span<const uint8_t> secret) const {
   }
   return serialize_pubkey(context_.get(), pubkey);
 }
+
+std::optional<std::string>
+P521Lib::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
+  std::array<uint8_t, P521_SCALAR_SIZE> packed;
+  if (!p521_pubkey_from_sec1(context_.get(), packed.data(), pubkey.data(),
+                             pubkey.size())) {
+    return Fail("INVALID");
+  }
+  return serialize_pubkey(context_.get(), packed);
+}
 } // namespace module
 } // namespace bitcoinfuzz

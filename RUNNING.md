@@ -181,17 +181,25 @@ CXXFLAGS="-DBITCOIN_CORE -DRUST_BITCOIN" ./scripts/auto_build.py
 
 ### P-521 targets
 
-This target integrates public-key derivation from
+These targets integrate key derivation and SEC1 parsing from
 [p521-exp's differential harness](https://github.com/Davidson-Souza/p521-exp/tree/155bd1c10d5bc6cf402217fe081f4dc638a8f039/tests/fuzz).
-It uses `GO_STDLIB`, `P521`, and `OPENSSL`; the Go module uses the standard
+Both use `GO_STDLIB`, `P521`, and `OPENSSL`; the Go module uses the standard
 library, not `roasbeef/libp521`.
 
 | Target | Input bytes |
 | --- | --- |
 | `p521_private_to_public_key` | Exactly 66-byte big-endian private key; other lengths are compared as rejections |
+| `p521_pubkey_parse` | Raw SEC1 public key, including malformed encodings |
 
-The target compares lowercase hex of the uncompressed 133-byte SEC1 point,
+The targets compare lowercase hex of the uncompressed 133-byte SEC1 point,
 or `INVALID`.
+
+OpenSSL intentionally supports X9.62 hybrid points (`0x06`/`0x07`); Go and
+p521-exp reject them. [SEC 1 v2 §2.3.4](https://www.secg.org/sec1-v2.pdf) specifies
+`0x02`/`0x03` compressed points and `0x04` uncompressed points, while OpenSSL
+[documents its hybrid extension](https://docs.openssl.org/master/man1/openssl-ec/).
+Only successful OpenSSL results using that extension are skipped in its adapter;
+native hybrid rejections remain compared. The corpus retains hybrids.
 
 ```bash
 CC=clang CXX=clang++ \
@@ -199,25 +207,28 @@ CC=clang CXX=clang++ \
   ./scripts/auto_build.py
 GOTOOLCHAIN=go1.26.10 go run scripts/generate_p521_corpus.go \
   -output /tmp/p521-corpora
-ASAN_OPTIONS=detect_leaks=0 FUZZ=p521_private_to_public_key \
-  ./bitcoinfuzz /tmp/p521-corpora/p521_private_to_public_key \
+ASAN_OPTIONS=detect_leaks=0 FUZZ=p521_pubkey_parse \
+  ./bitcoinfuzz /tmp/p521-corpora/p521_pubkey_parse \
   -runs=1000 -seed=521 -max_len=4096
 ```
 
+Select the other target with `FUZZ` and its matching corpus directory.
 Use synthetic keys only: saved corpus and failure artifacts contain input bytes.
 
-The generator creates 10 synthetic seeds covering scalar boundaries and invalid
-lengths. CI generates and replays this corpus because the public corpora
-repository does not yet contain the new target. It uses the format above,
-not the upstream harness's operation/flags format.
+The generator creates 21 seeds covering scalar boundaries, compressed and
+uncompressed points, and malformed/hybrid encodings. CI generates and replays
+these corpora because the public corpora repository does not yet contain the new
+targets. They use the formats above, not the upstream harness's operation/flags
+format.
 
-The Compose service has the same name. To seed its persistent directory:
+Compose services have the same names. To seed their persistent directories:
 
 ```bash
-mkdir -p docker/p521_private_to_public_key/corpus
-cp /tmp/p521-corpora/p521_private_to_public_key/* \
-  docker/p521_private_to_public_key/corpus/
-docker compose up p521_private_to_public_key --build
+for target in p521_private_to_public_key p521_pubkey_parse; do
+  mkdir -p "docker/$target/corpus"
+  cp /tmp/p521-corpora/"$target"/* "docker/$target/corpus/"
+done
+docker compose up p521_pubkey_parse --build
 ```
 
 On hosts where ASan reports a shadow-memory mapping collision at startup, add

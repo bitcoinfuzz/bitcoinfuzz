@@ -140,6 +140,11 @@ std::optional<std::string> BaseModule::p521_private_to_public_key(
 }
 
 std::optional<std::string>
+BaseModule::p521_pubkey_parse(std::span<const uint8_t> /*pubkey*/) const {
+  return std::nullopt;
+}
+
+std::optional<std::string>
 BaseModule::sign_compact(std::span<const uint8_t> /*buffer*/,
                          std::span<const uint8_t> /*hash*/) const {
   return std::nullopt;

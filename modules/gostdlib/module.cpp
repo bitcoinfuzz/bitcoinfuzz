@@ -21,5 +21,12 @@ GoStdlib::p521_private_to_public_key(std::span<const uint8_t> secret) const {
     return Fail("INVALID");
   return TakeResult(GoStdlibP521PrivateToPublicKey(Borrow(secret)));
 }
+
+std::optional<std::string>
+GoStdlib::p521_pubkey_parse(std::span<const uint8_t> pubkey) const {
+  if (pubkey.size() > MAX_FFI_INPUT_SIZE)
+    return Fail("INVALID");
+  return TakeResult(GoStdlibP521PubkeyParse(Borrow(pubkey)));
+}
 } // namespace module
 } // namespace bitcoinfuzz

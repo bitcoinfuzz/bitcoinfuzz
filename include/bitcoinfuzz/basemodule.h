@@ -233,10 +233,12 @@ public:
   // that accept-vs-reject and accepted-point divergences both surface.
   virtual std::optional<std::string>
   pubkey_parse(std::span<const uint8_t> buffer) const;
-  // P-521 uses 66-byte big-endian private keys.
-  // Returns uncompressed SEC1 as lowercase hex, or "INVALID".
+  // P-521 keys use 66-byte big-endian scalars and SEC1 point encodings.
+  // Both key targets return uncompressed SEC1 as lowercase hex, or "INVALID".
   virtual std::optional<std::string>
   p521_private_to_public_key(std::span<const uint8_t> secret) const;
+  virtual std::optional<std::string>
+  p521_pubkey_parse(std::span<const uint8_t> pubkey) const;
   virtual std::optional<std::string>
   sign_compact(std::span<const uint8_t> buffer,
                std::span<const uint8_t> hash) const;
