@@ -5,9 +5,9 @@ from shrincs import shrincs_verify as verify
 
 # At f6ec72b the reference takes ctx as Bytes[:255] and raises when it encodes
 # a longer one, which the other implementations reject.
-# TODO: drop the skip once the pin includes
+# TODO: drop the skips once the pin includes
 # https://github.com/SHRINCS/shrincs-bip/pull/150, where shrincs_sign returns
-# ContextTooLong for such a context.
+# ContextTooLong and shrincs_verify returns False for such a context.
 MAX_CONTEXT_SIZE = 255
 CONTEXT_ERRORS = (AssertionError, OverflowError)
 
@@ -38,3 +38,20 @@ def shrincs_sign(data: bytes) -> BfResult:
     valid = verify(message, signature, ctx, pubkey)
 
     return ok(f"pk={pubkey.hex()};sig={signature.hex()};verify={int(valid)}")
+
+
+def shrincs_verify(data: bytes) -> BfResult:
+    """Unpacks the layout written by module.cpp."""
+    pubkey = data[0:48]
+    ctx_len = int.from_bytes(data[48:50], "big")
+    message_len = int.from_bytes(data[50:52], "big")
+    ctx = data[52 : 52 + ctx_len]
+    message = data[52 + ctx_len : 52 + ctx_len + message_len]
+    signature = data[52 + ctx_len + message_len :]
+    try:
+        valid = verify(message, signature, ctx, pubkey)
+    except CONTEXT_ERRORS:
+        if len(ctx) > MAX_CONTEXT_SIZE:
+            return skip()
+        raise
+    return ok("VALID" if valid else "INVALID")

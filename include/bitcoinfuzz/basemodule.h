@@ -356,6 +356,11 @@ public:
   // step rejects the input, otherwise "pk=<hex>;sig=<hex>;verify=<0|1>".
   virtual std::optional<std::string>
   shrincs_sign(const ShrincsSignInput &input) const;
+  // Verifies a SHRINCS signature. Returns "VALID" or "INVALID".
+  virtual std::optional<std::string>
+  shrincs_verify(std::span<const uint8_t> pubkey,
+                 std::span<const uint8_t> message, std::span<const uint8_t> ctx,
+                 std::span<const uint8_t> signature) const;
 
   virtual ~BaseModule() noexcept;
 };

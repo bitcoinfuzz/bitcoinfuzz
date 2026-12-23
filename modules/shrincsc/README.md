@@ -3,7 +3,7 @@
 Upstream: [21Fruits/shrincs-c](https://github.com/21Fruits/shrincs-c), pinned
 as the `external/shrincs-c` submodule.
 
-Used by the `shrincs_sign` target.
+Used by the `shrincs_sign` and `shrincs_verify` targets.
 
 ## Build
 

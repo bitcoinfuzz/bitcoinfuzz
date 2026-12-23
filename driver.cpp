@@ -1637,6 +1637,40 @@ void Driver::ShrincsSignTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+void Driver::ShrincsVerifyTarget(std::span<const uint8_t> buffer) const {
+  // pubkey[48] || ctx_len[2, BE] || message_len[2, BE] || ctx || message ||
+  // signature, the layout custommutator/mutators/shrincs_signature.h writes.
+  constexpr size_t PUBKEY_SIZE = 48;
+  constexpr size_t HEADER_SIZE = PUBKEY_SIZE + 4;
+  if (buffer.size() < HEADER_SIZE)
+    return;
+  const size_t ctx_len{size_t{buffer[PUBKEY_SIZE]} << 8 |
+                       buffer[PUBKEY_SIZE + 1]};
+  const size_t message_len{size_t{buffer[PUBKEY_SIZE + 2]} << 8 |
+                           buffer[PUBKEY_SIZE + 3]};
+  if (buffer.size() < HEADER_SIZE + ctx_len + message_len)
+    return;
+  const std::span<const uint8_t> pubkey{buffer.first(PUBKEY_SIZE)};
+  const std::span<const uint8_t> ctx{buffer.subspan(HEADER_SIZE, ctx_len)};
+  const std::span<const uint8_t> message{
+      buffer.subspan(HEADER_SIZE + ctx_len, message_len)};
+  const std::span<const uint8_t> signature{
+      buffer.subspan(HEADER_SIZE + ctx_len + message_len)};
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+
+  for (auto &module : modules) {
+    std::optional<std::string> res{
+        module.second->shrincs_verify(pubkey, message, ctx, signature)};
+    if (!res.has_value())
+      continue;
+
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "SHRINCS verify Target failed");
+  }
+}
+
 void Driver::Bech32RoundtripTarget(std::span<const uint8_t> buffer) const {
   FuzzedDataProvider provider(buffer.data(), buffer.size());
 
@@ -1819,6 +1853,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->Bech32ConvertBitsTarget(buffer);
   } else if (target == "shrincs_sign") {
     this->ShrincsSignTarget(buffer);
+  } else if (target == "shrincs_verify") {
+    this->ShrincsVerifyTarget(buffer);
   } else {
     std::cout << "Unknown target: " << target << std::endl;
     assert(false);
