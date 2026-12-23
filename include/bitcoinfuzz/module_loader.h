@@ -120,6 +120,18 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <modules/rustk256/module.h>
 #endif
 
+#ifdef GO_STDLIB
+#include <modules/gostdlib/module.h>
+#endif
+
+#ifdef P521
+#include <modules/p521/module.h>
+#endif
+
+#ifdef OPENSSL
+#include <modules/openssl/module.h>
+#endif
+
 #ifdef LIBWALLY_CORE
 #include <modules/libwallycore/module.h>
 #endif

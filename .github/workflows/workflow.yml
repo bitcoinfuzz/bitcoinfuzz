@@ -123,6 +123,9 @@ jobs:
           -DCLIGHTNING \
           -DECLAIR \
           -DDECRED_SECP256K1 \
+          -DGO_STDLIB \
+          -DP521 \
+          -DOPENSSL \
           -DSECP256K1 \
           -DNBITCOIN_SECP256K1 \
           -DRUST_K256 \

@@ -109,6 +109,19 @@ ifneq ($(findstring -DRUST_K256,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/rustk256/module.a
 endif
 
+ifneq ($(filter -DGO_STDLIB,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/gostdlib/module.a
+endif
+
+ifneq ($(filter -DP521,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/p521/module.a
+endif
+
+ifneq ($(filter -DOPENSSL,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/openssl/module.a
+	OPENSSL_LDLIBS := -ldl -pthread
+endif
+
 ifneq ($(findstring -DLIBWALLY_CORE,$(BASE_CXXFLAGS) $(CXXFLAGS)),)                                                                                                                                   
   MODULES += modules/libwallycore/module.a                                                                                                                                                           
 endif   
@@ -204,7 +217,7 @@ CXXFLAGS := $(BASE_CXXFLAGS) $(JAVA_CXXFLAGS) $(CXXFLAGS) $(PYTHON_LDFLAGS) $(LI
 
 bitcoinfuzz: main.cpp driver.h driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS)
 	$(CXX) $(CXXFLAGS) -c main.cpp -o main.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -fsanitize=address,fuzzer main.o driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS) $(MODULES) $(NBITCOIN_LIB) $(NLIGHTNING_LIB) $(NBITCOIN_SECP256K1_LIB) -o bitcoinfuzz $(PYTHON_LDFLAGS) $(SODIUM_LDLIBS) $(LIBBITCOIN_LDLIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -fsanitize=address,fuzzer main.o driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS) $(MODULES) $(NBITCOIN_LIB) $(NLIGHTNING_LIB) $(NBITCOIN_SECP256K1_LIB) -o bitcoinfuzz $(PYTHON_LDFLAGS) $(SODIUM_LDLIBS) $(LIBBITCOIN_LDLIBS) $(OPENSSL_LDLIBS)
 
 driver.o: driver.cpp driver.h
 	$(CXX) $(CXXFLAGS) -c driver.cpp -o driver.o
