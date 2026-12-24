@@ -60,6 +60,12 @@ mapfile -t MODULES < <(
       done
 )
 
+# The variant clones with the base kernel checkout as its reference.
+if [[ " ${MODULES[*]} " == *" bitcoinkernelvariant "* &&
+      " ${MODULES[*]} " != *" bitcoinkernel "* ]]; then
+  MODULES=(bitcoinkernel "${MODULES[@]}")
+fi
+
 # If no modules were changed, default to bitcoin and rustbitcoin
 DEFAULT_FLAGS="-DBITCOIN_CORE -DRUST_BITCOIN"
 DEFAULT_SELECTED_MODULES="fallback: bitcoin,rustbitcoin"
