@@ -73,26 +73,7 @@ $(KERNEL_LIB): bitcoin-sync
 	cmake --build $(KERNEL_BUILD_DIR) -j"$$(nproc)" --target bitcoinkernel
 
 bitcoin-sync:
-	@if [ ! -d "$(BITCOIN_DIR)/.git" ]; then \
-		echo "Cloning Bitcoin Core repository..."; \
-		git clone "$(BITCOINKERNEL_URL)" "$(BITCOIN_DIR)"; \
-	fi
-	@git -C "$(BITCOIN_DIR)" remote set-url origin "$(BITCOINKERNEL_URL)"
-	@current_commit="$$(git -C "$(BITCOIN_DIR)" rev-parse --verify -q HEAD 2>/dev/null || true)"; \
-	if [ "$$current_commit" = "$(BITCOINKERNEL_REF)" ]; then \
-		echo "Bitcoin Core already at commit $(BITCOINKERNEL_REF); skipping fetch/checkout."; \
-		exit 0; \
-	fi; \
-	if ! git -C "$(BITCOIN_DIR)" cat-file -e "$(BITCOINKERNEL_REF)^{commit}" 2>/dev/null; then \
-		echo "Fetching latest refs from origin..."; \
-		git -C "$(BITCOIN_DIR)" fetch origin; \
-	fi; \
-	if ! git -C "$(BITCOIN_DIR)" cat-file -e "$(BITCOINKERNEL_REF)^{commit}" 2>/dev/null; then \
-		echo "ERROR: commit $(BITCOINKERNEL_REF) not found after fetch."; \
-		exit 1; \
-	fi; \
-	echo "Checking out commit $(BITCOINKERNEL_REF)..."; \
-	git -C "$(BITCOIN_DIR)" checkout --detach "$(BITCOINKERNEL_REF)"
+	bash ../../scripts/sync_kernel_checkout.sh "$(BITCOIN_DIR)" "$(BITCOINKERNEL_URL)" "$(BITCOINKERNEL_REF)"
 
 module.o: module.cpp module.h bitcoin-sync
 	$(CXX) $(CXXFLAGS) -I $(BITCOIN_DIR)/src -fPIC -c $< -o $@

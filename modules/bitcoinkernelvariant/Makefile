@@ -99,26 +99,7 @@ wait-bitcoin-reference-repo: check-bitcoinkernel-variant-ref
 	done
 
 bitcoin-sync: wait-bitcoin-reference-repo
-	@if [ ! -d "$(BITCOIN_DIR)/.git" ]; then \
-		echo "Cloning Bitcoin Core repository with reference $(BITCOINKERNEL_REFERENCE_DIR)..."; \
-		git clone --reference "$(BITCOINKERNEL_REFERENCE_DIR)" "$(BITCOINKERNEL_VARIANT_URL)" "$(BITCOIN_DIR)"; \
-	fi
-	@git -C "$(BITCOIN_DIR)" remote set-url origin "$(BITCOINKERNEL_VARIANT_URL)"
-	@current_commit="$$(git -C "$(BITCOIN_DIR)" rev-parse --verify -q HEAD 2>/dev/null || true)"; \
-	if [ "$$current_commit" = "$(BITCOINKERNEL_VARIANT_REF)" ]; then \
-		echo "Bitcoin Core already at commit $(BITCOINKERNEL_VARIANT_REF); skipping fetch/checkout."; \
-		exit 0; \
-	fi; \
-	if ! git -C "$(BITCOIN_DIR)" cat-file -e "$(BITCOINKERNEL_VARIANT_REF)^{commit}" 2>/dev/null; then \
-		echo "Fetching latest refs from origin..."; \
-		git -C "$(BITCOIN_DIR)" fetch origin; \
-	fi; \
-	if ! git -C "$(BITCOIN_DIR)" cat-file -e "$(BITCOINKERNEL_VARIANT_REF)^{commit}" 2>/dev/null; then \
-		echo "ERROR: commit $(BITCOINKERNEL_VARIANT_REF) not found after fetch."; \
-		exit 1; \
-	fi; \
-	echo "Checking out commit $(BITCOINKERNEL_VARIANT_REF)..."; \
-	git -C "$(BITCOIN_DIR)" checkout --detach "$(BITCOINKERNEL_VARIANT_REF)"
+	bash ../../scripts/sync_kernel_checkout.sh "$(BITCOIN_DIR)" "$(BITCOINKERNEL_VARIANT_URL)" "$(BITCOINKERNEL_VARIANT_REF)" "$(BITCOINKERNEL_REFERENCE_DIR)"
 
 module.o: module.cpp module.h \
 	bitcoinkernel_variant_symbol_prefix.h
