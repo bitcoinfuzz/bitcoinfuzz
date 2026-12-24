@@ -332,6 +332,7 @@ void Driver::PSBTParseCompare(std::span<const uint8_t> buffer,
           std::cout << "  " << module.first << " (excerpt): ..."
                     << current.substr(start, context * 2) << "...\n";
         }
+        std::cout << std::flush;
         std::abort();
       }
     }
@@ -456,6 +457,7 @@ void Driver::CompactBlocksTarget(std::span<const uint8_t> buffer) const {
         std::cout << "  " << last_module_name << ": " << *last_response << "\n";
         std::cout << "  " << module.first << ": " << comparable_response
                   << "\n";
+        std::cout << std::flush;
         std::abort();
       }
     }
@@ -941,11 +943,17 @@ void Driver::MerkleRootComputeTarget(std::span<const uint8_t> buffer) const {
       const auto sep{res->rfind(";mutated=")};
       // A non-sentinel response must carry the mutation flag; anything else
       // is a bug in the module wrapper itself.
-      if (sep == std::string::npos)
+      if (sep == std::string::npos) {
+        std::cerr << "Malformed merkle_root_compute response from "
+                  << module.first << ": " << *res << std::endl;
         std::abort();
+      }
       const std::string flag{res->substr(sep + 9)};
-      if (flag != "0" && flag != "1")
+      if (flag != "0" && flag != "1") {
+        std::cerr << "Invalid merkle_root_compute mutation flag from "
+                  << module.first << ": " << *res << std::endl;
         std::abort();
+      }
       root = res->substr(0, sep);
       detected = flag == "1";
     }
