@@ -58,6 +58,24 @@ def bech32_convert_bits(data):
     return ok("OK:" + bytes(out).hex())
 
 
+def bech32_segwit_roundtrip(data):
+    # data is witver (1B), hrp_len (2B LE), hrp bytes, then witness program bytes.
+    witver = data[0]
+    hrp_len = int.from_bytes(data[1:3], "little")
+    try:
+        hrp = data[3 : 3 + hrp_len].decode("ascii")
+    except UnicodeDecodeError:
+        return fail("ENC:FAIL")
+    program = data[3 + hrp_len :]
+    address = segwit_addr.encode_segwit_address(hrp, witver, program)
+    if address is None:
+        return fail("ENC:FAIL")
+    decoded_ver, decoded_prog = segwit_addr.decode_segwit_address(hrp, address)
+    if decoded_prog is None:
+        return ok(f"ENC:{address}|DEC:FAIL")
+    return ok(f"ENC:{address}|DEC:v{decoded_ver}:{bytes(decoded_prog).hex()}")
+
+
 ADDRESS_PREFIXES = {
     OnchainOutputType.P2PKH: ("PKH:", hash160_to_p2pkh),
     OnchainOutputType.P2SH: ("SH:", hash160_to_p2sh),
