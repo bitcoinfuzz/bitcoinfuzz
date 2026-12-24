@@ -333,6 +333,13 @@ func BTCDAddrv2(addrv2Data C.ByteArray) C.bf_result {
 					addrBytes[2] == 0x00 && (addrBytes[3]&0xf0) == 0x20 {
 					continue
 				}
+
+				// RFC 9637 - Documentation - 3fff::/20. addrmgr.IsRoutable
+				// covers RFC 3849 but not this range, which Core drops.
+				if addrBytes[0] == 0x3f && addrBytes[1] == 0xff &&
+					(addrBytes[2]&0xf0) == 0x00 {
+					continue
+				}
 			}
 
 			time := m.AddrList[i].Timestamp.Unix()

@@ -545,6 +545,16 @@ fn is_routable_ipv6(ip: &Ipv6Addr) -> bool {
         return false;
     }
 
+    // RFC 3849 - Documentation - 2001:db8::/32
+    if octets[..4] == [0x20, 0x01, 0x0D, 0xB8] {
+        return false;
+    }
+
+    // RFC 9637 - Documentation - 3fff::/20
+    if octets[0] == 0x3F && octets[1] == 0xFF && (octets[2] & 0xF0) == 0x00 {
+        return false;
+    }
+
     true
 }
 
@@ -1196,8 +1206,19 @@ mod tests {
 
     #[test]
     fn accepts_normal_public_ipv6_addresses() {
-        let public_ip = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1);
+        let public_ip = Ipv6Addr::new(0x2a01, 0x04f8, 0, 0, 0, 0, 0, 1);
         assert!(is_routable_ipv6(&public_ip));
+    }
+
+    #[test]
+    fn rejects_documentation_ipv6_addresses() {
+        // RFC 3849 (2001:db8::/32) and RFC 9637 (3fff::/20)
+        for ip in ["2001:db8::1", "3fff::1", "3fff:fff::1"] {
+            assert!(!is_routable_ipv6(&ip.parse::<Ipv6Addr>().unwrap()));
+        }
+        for ip in ["2001:db9::1", "3fff:1000::1"] {
+            assert!(is_routable_ipv6(&ip.parse::<Ipv6Addr>().unwrap()));
+        }
     }
 
     #[test]
