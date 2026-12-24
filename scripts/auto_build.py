@@ -74,6 +74,16 @@ def should_build_sequentially(flag: str) -> bool:
 def get_flags(cxxflags: str):
     return re.findall(r"-D([A-Z0-9_]+)", cxxflags)
 
+def unique_module_flags(flags):
+    seen = set()
+    unique = []
+    for flag in flags:
+        directory = get_module_dir(flag)
+        if directory not in seen:
+            seen.add(directory)
+            unique.append(flag)
+    return unique
+
 # Maps module flags to required git submodule paths defined in .gitmodules.
 SUBMODULES_BY_FLAG = {
     "CLIGHTNING": ["external/lightning"],
@@ -139,6 +149,8 @@ def main():
     if not cxxflags:
         die('CXXFLAGS not defined. Example: CXXFLAGS="-DLDK -DLND" ./scripts/auto_build.py')
 
+    flags = unique_module_flags(get_flags(cxxflags))
+
     print("Cleaning previous builds...")
     run("make clean")
 
@@ -148,13 +160,13 @@ def main():
         if clean_build == "FULL":
             full_clean()
         elif clean_build == "CLEAN":
-            clean_by_flags(get_flags(cxxflags))
+            clean_by_flags(flags)
         else:
-            clean_by_flags([flag.removeprefix("-D") for flag in clean_build.split()])
+            clean_by_flags(unique_module_flags(
+                [flag.removeprefix("-D") for flag in clean_build.split()]))
     else:
         print("No CLEAN_BUILD option specified. Skipping clean step.")
 
-    flags = get_flags(cxxflags)
     if not flags:
         print("No modules to build.")
         return
@@ -172,12 +184,16 @@ def main():
             f"with CXXFLAGS={cxxflags}..."
         )
 
-    sequential = [f for f in flags if should_build_sequentially(f)]
-    parallel = [f for f in flags if not should_build_sequentially(f)]
+    sequential = flags if parallel_jobs == 1 else [
+        f for f in flags if should_build_sequentially(f)
+    ]
+    parallel = [] if parallel_jobs == 1 else [
+        f for f in flags if not should_build_sequentially(f)
+    ]
 
     seq_error = None
 
-    # Sequential group (runs in background)
+    # Sequential group runs in the main thread when parallelism is disabled.
     if sequential:
 
         def run_sequential():
@@ -190,10 +206,13 @@ def main():
                 # Captures SystemExit raised by die()'s sys.exit()
                 seq_error = e
 
-        import threading
+        if parallel_jobs == 1:
+            run_sequential()
+        else:
+            import threading
 
-        seq_thread = threading.Thread(target=run_sequential)
-        seq_thread.start()
+            seq_thread = threading.Thread(target=run_sequential)
+            seq_thread.start()
 
     # Parallel builds
     if parallel:
@@ -209,7 +228,8 @@ def main():
                 die(f"Module build failed: {failed_module}: {str(e)}")
 
     if sequential:
-        seq_thread.join()
+        if parallel_jobs != 1:
+            seq_thread.join()
         if seq_error:
             # Re-raise/abort in the main thread so the script actually fails.
             die("Sequential module builds failed")
