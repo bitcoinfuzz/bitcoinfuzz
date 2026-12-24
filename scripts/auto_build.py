@@ -8,6 +8,7 @@
 # pylint: disable=too-many-statements
 
 from typing import NoReturn
+from difflib import get_close_matches
 import os
 import re
 import subprocess
@@ -18,6 +19,11 @@ from pathlib import Path
 # Every path below (modules/, custommutator/, the top-level make) is relative to
 # the repository root, so anchor to it rather than to the caller's directory.
 REPO_ROOT = Path(__file__).resolve().parent.parent
+MODULE_FLAGS = set(re.findall(
+    r"^#ifdef ([A-Z0-9_]+)$",
+    (REPO_ROOT / "include/bitcoinfuzz/module_defs.h").read_text(),
+    re.MULTILINE,
+))
 
 def die(msg: str) -> NoReturn:
     print(f"Error: {msg}", file=sys.stderr)
@@ -72,7 +78,16 @@ def should_build_sequentially(flag: str) -> bool:
     )
 
 def get_flags(cxxflags: str):
-    return re.findall(r"-D([A-Z0-9_]+)", cxxflags)
+    flags = []
+    for flag in re.findall(r"-D([A-Z0-9_]+)", cxxflags):
+        if flag in MODULE_FLAGS or flag.startswith("CUSTOM_MUTATOR_"):
+            flags.append(flag)
+            continue
+        suggestion = get_close_matches(flag, MODULE_FLAGS, n=1, cutoff=0.8)
+        if suggestion:
+            die(f"Unknown module flag {flag}; did you mean {suggestion[0]}?")
+        print(f"Ignoring non-module compiler definition: {flag}")
+    return flags
 
 # Maps module flags to required git submodule paths defined in .gitmodules.
 SUBMODULES_BY_FLAG = {
