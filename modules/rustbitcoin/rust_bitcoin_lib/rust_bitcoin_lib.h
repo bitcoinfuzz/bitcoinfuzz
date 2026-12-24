@@ -2,7 +2,8 @@
 
 extern "C" bf_result rust_bitcoin_script(const uint8_t *data, size_t len);
 extern "C" bf_result rust_bitcoin_des_block(const uint8_t *data, size_t len);
-extern "C" bf_result rust_bitcoin_address_parse(const char *address);
+extern "C" bf_result rust_bitcoin_address_parse(const uint8_t *data,
+                                                size_t len);
 extern "C" bf_result rust_bitcoin_addrv2(const uint8_t *data, size_t len);
 extern "C" bf_result rust_bitcoin_cmpctblocks_parse(const uint8_t *data,
                                                     size_t len);
