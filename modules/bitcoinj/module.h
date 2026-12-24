@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace bitcoinfuzz {
@@ -14,6 +15,7 @@ public:
   bip32_master_keygen(std::span<const uint8_t> buffer) const override;
   std::optional<std::string> bip32_deserialize_extended_key(
       std::span<const uint8_t> buffer) const override;
+  std::optional<std::string> address_parse(std::string str) const override;
   ~BitcoinJ() noexcept override = default;
 };
 } // namespace module
