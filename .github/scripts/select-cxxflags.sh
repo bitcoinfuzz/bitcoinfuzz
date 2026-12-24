@@ -4,8 +4,8 @@ set -euo pipefail
 BASE_SHA="${1:-}"
 HEAD_SHA="${2:-}"
 
-# -w: whitespace-only churn must not pull a module into the build.
-CHANGED_FILES="$(git diff -w --name-only "$BASE_SHA" "$HEAD_SHA")"
+# --numstat computes the diff, so -w excludes whitespace-only changes.
+CHANGED_FILES="$(git diff -w --numstat --no-renames "$BASE_SHA" "$HEAD_SHA" | cut -f3-)"
 
 declare -A MODULE_FLAGS=(
   [bitcoin]="-DBITCOIN_CORE"
