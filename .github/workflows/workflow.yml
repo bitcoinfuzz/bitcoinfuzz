@@ -106,6 +106,9 @@ jobs:
           -DRUST_PSBT \
           -DRUST_MUSIG2 \
           -DRUSTCRYPTO_AES \
+          -DPYSHRINCS \
+          -DSHRINCS_C \
+          -DHASHCOVER \
           -DBDK_SP \
           -DBLUEWALLET_SP \
           -DSPDK \
@@ -150,6 +153,7 @@ jobs:
             NBitcoinSecp256k1.CppBridge.so
             build.env
             external/secp256k1/include/
+            external/shrincs-c/src/shrincs.h
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 1
@@ -334,6 +338,14 @@ jobs:
           - corpus: "aes256_cbc"
             target: "aes256_cbc"
             cxxflags: "-DBITCOIN_CORE -DRUSTCRYPTO_AES"
+          - corpus: "shrincs_sign"
+            target: "shrincs_sign"
+            cxxflags: "-DPYSHRINCS -DSHRINCS_C"
+            asan_options: "detect_leaks=0:detect_container_overflow=0"
+          - corpus: "shrincs_verify"
+            target: "shrincs_verify"
+            cxxflags: "-DPYSHRINCS -DSHRINCS_C -DHASHCOVER -DCUSTOM_MUTATOR_SHRINCS_SIGNATURE"
+            asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "musig2_sign_session"
             target: "musig2_sign_session"
             cxxflags: "-DRUST_MUSIG2 -DSECP256K1"
@@ -387,7 +399,7 @@ jobs:
         run: |
           # run-fuzz.sh links the fuzzer against this runner's system Python, so
           # the enabled wrappers' packages must be installed there.
-          for module in pycoin pyhdwallet electrum pybitcoinkernel; do
+          for module in pycoin pyhdwallet electrum pybitcoinkernel pyshrincs; do
             if [[ " ${{ matrix.test.cxxflags }} " == *" -D${module^^} "* ]]; then
               # py-bitcoinkernel builds Bitcoin Core's kernel, which finds Boost
               # through CMake; the runner's Boost 1.86 isn't on CMake's path.

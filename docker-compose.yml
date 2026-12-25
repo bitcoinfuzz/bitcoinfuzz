@@ -633,6 +633,34 @@ services:
         CXXFLAGS: "-DBITCOIN_CORE -DRUSTCRYPTO_AES"
         FUZZ: aes256_cbc
 
+  shrincs_sign:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:shrincs_sign
+      args:
+        CXXFLAGS: "-DPYSHRINCS -DSHRINCS_C"
+        FUZZ: shrincs_sign
+    env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
+    volumes:
+      - ./docker:/app/data
+
+  shrincs_verify:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:shrincs_verify
+      args:
+        CXXFLAGS: "-DPYSHRINCS -DSHRINCS_C -DHASHCOVER -DCUSTOM_MUTATOR_SHRINCS_SIGNATURE"
+        FUZZ: shrincs_verify
+    env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
+    volumes:
+      - ./docker:/app/data
+
   musig2_sign_session:
     build:
       context: .
