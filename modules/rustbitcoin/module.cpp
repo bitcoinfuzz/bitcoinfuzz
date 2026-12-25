@@ -18,7 +18,8 @@ Rustbitcoin::deserialize_block(std::span<const uint8_t> buffer) const {
 }
 
 std::optional<std::string> Rustbitcoin::address_parse(std::string str) const {
-  return TakeResult(rust_bitcoin_address_parse(str.c_str()));
+  return TakeResult(rust_bitcoin_address_parse(
+      reinterpret_cast<const uint8_t *>(str.data()), str.size()));
 }
 
 std::optional<std::string>

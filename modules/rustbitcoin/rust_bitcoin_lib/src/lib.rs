@@ -31,12 +31,10 @@ use p2p::message_network::{
     Reject, RejectReasonDecoderError, UserAgentDecoderError, VersionMessage,
 };
 use p2p::Magic;
-use std::ffi::CStr;
 use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
-use std::os::raw::c_char;
 use std::slice;
-use std::str::{FromStr, Utf8Error};
+use std::str::FromStr;
 
 #[path = "../../../../include/bitcoinfuzz/ffi.rs"]
 mod ffi;
@@ -394,12 +392,9 @@ pub unsafe extern "C" fn rust_bitcoin_parse_p2p_message(data: *const u8, len: us
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rust_bitcoin_address_parse(address: *const c_char) -> BfResult {
-    if address.is_null() {
-        return BfResult::skip();
-    }
-
-    let address_str = match c_str_to_str(address) {
+pub unsafe extern "C" fn rust_bitcoin_address_parse(data: *const u8, len: usize) -> BfResult {
+    let data_slice = slice::from_raw_parts(data, len);
+    let address_str = match std::str::from_utf8(data_slice) {
         Ok(s) => s,
         Err(_) => return BfResult::fail_with("INVALID"),
     };
@@ -935,10 +930,6 @@ pub unsafe extern "C" fn rust_bitcoin_bip32_master_keygen(data: *const u8, len: 
     };
     let sk = Xpriv::new_master(NetworkKind::Main, seed);
     BfResult::ok(sk.to_string())
-}
-
-unsafe fn c_str_to_str<'a>(input: *const c_char) -> Result<&'a str, Utf8Error> {
-    CStr::from_ptr(input).to_str()
 }
 
 //helper func
