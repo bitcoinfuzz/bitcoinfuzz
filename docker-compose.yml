@@ -385,7 +385,7 @@ services:
       tags:
         - bitcoinfuzz:pubkey_parse
       args:
-        CXXFLAGS: "-DSECP256K1 -DRUST_K256 -DDECRED_SECP256K1"
+        CXXFLAGS: "-DSECP256K1 -DRUST_K256 -DDECRED_SECP256K1 -DNBITCOIN_SECP256K1"
         FUZZ: pubkey_parse
     environment:
       MODULES: ${MODULES:-}
