@@ -17,6 +17,7 @@ pip install -r modules/electrum/requirements.txt
 - `bip32_deserialize_extended_key`
 - `address_parse`
 - `bech32_convert_bits`
+- `bech32_roundtrip`
 
 ## Build
 

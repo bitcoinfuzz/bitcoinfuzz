@@ -33,5 +33,18 @@ Electrum::bech32_convert_bits(const Bech32ConvertBitsInput &input) const {
   return CallPython("electrum", "bech32_convert_bits", buffer);
 }
 
+std::optional<std::string>
+Electrum::bech32_segwit_roundtrip(const Bech32SegwitInput &input) const {
+  const size_t hrp_len = input.hrp.size();
+  std::vector<uint8_t> buffer{
+      input.witver,
+      static_cast<uint8_t>(hrp_len & 0xff),
+      static_cast<uint8_t>((hrp_len >> 8) & 0xff),
+  };
+  buffer.insert(buffer.end(), input.hrp.begin(), input.hrp.end());
+  buffer.insert(buffer.end(), input.program.begin(), input.program.end());
+  return CallPython("electrum", "bech32_segwit_roundtrip", buffer);
+}
+
 } // namespace module
 } // namespace bitcoinfuzz
