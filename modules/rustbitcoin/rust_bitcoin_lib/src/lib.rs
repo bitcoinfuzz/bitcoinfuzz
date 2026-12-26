@@ -551,12 +551,22 @@ pub unsafe extern "C" fn rust_bitcoin_addrv2(data: *const u8, len: usize) -> BfR
     let mut cursor = data_slice;
     let addr = decode_from_slice_unbounded::<AddrV2Payload>(&mut cursor);
     match addr {
-        Err(e) => {
-            if error_chain_contains(&e, "CJDNS") || error_chain_contains(&e, "wrapped IPv4") {
-                return BfResult::skip();
-            }
-            BfResult::fail_with("[]")
+        // Core and btcd accept the message and drop the entry, as BIP155 says for OnionCat and
+        // IPv4-mapped IPv6. rust-bitcoin rejects it all, also for internal and bad CJDNS.
+        Err(_)
+            if payload_fails_with::<AddrV2Payload, AddrV2DecoderError>(data_slice, |e| {
+                matches!(
+                    e,
+                    AddrV2DecoderError::NotCjdns
+                        | AddrV2DecoderError::WrappedIpv4
+                        | AddrV2DecoderError::WrappedOnionCat
+                        | AddrV2DecoderError::InternalInIpv6
+                )
+            }) =>
+        {
+            BfResult::skip()
         }
+        Err(_) => BfResult::fail_with("[]"),
         Ok(payload) => {
             let mut entries: Vec<String> = Vec::new();
             for a in payload.0 {
