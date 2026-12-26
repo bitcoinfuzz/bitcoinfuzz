@@ -573,6 +573,12 @@ std::optional<std::string> Bitcoin::address_parse(std::string str) const {
   try {
     CTxDestination dest = DecodeDestination(str);
     if (IsValidDestination(dest)) {
+      // Core skips whitespace around a base58 address on purpose (its
+      // base58_tests.cpp checks for it), the other modules reject it. BIP 13
+      // does not mention whitespace.
+      if (IsSpace(str.front()) || IsSpace(str.back()))
+        return Skip();
+
       std::string result;
 
       if (std::holds_alternative<PKHash>(dest)) {
