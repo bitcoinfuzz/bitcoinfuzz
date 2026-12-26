@@ -347,3 +347,4 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - Eclair: https://github.com/ACINQ/eclair/issues/3482
 - lightning-kmp: https://github.com/ACINQ/lightning-kmp/issues/936
 - btcd: https://github.com/btcsuite/btcd/issues/2730
+- rust-bitcoin: https://github.com/rust-bitcoin/rust-bitcoin/issues/7484

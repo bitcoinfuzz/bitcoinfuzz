@@ -311,9 +311,10 @@ fn is_known_p2p_divergence(data: &[u8]) -> bool {
         "filterload" => payload_fails_with::<FilterLoad, BloomFlagsDecoderError>(payload, |e| {
             matches!(e, BloomFlagsDecoderError::UnknownFlag(_))
         }),
-        // rust-bitcoin rejects the whole message on purpose for a CJDNS address
-        // outside fc00::/8 or an IPv6 address in the IPv4-mapped, OnionCat or
-        // internal range. Bitcoin Core and btcd decode it and handle the entry.
+        // rust-bitcoin bug: it rejects the whole message for a CJDNS address outside
+        // fc00::/8 or an IPv6 address in the IPv4-mapped, OnionCat or internal range.
+        // Bitcoin Core and btcd decode it and handle the entry.
+        // TODO: remove this arm once fixed: https://github.com/rust-bitcoin/rust-bitcoin/issues/7484
         "addrv2" => payload_fails_with::<AddrV2Payload, AddrV2DecoderError>(payload, |e| {
             matches!(
                 e,
@@ -551,12 +552,24 @@ pub unsafe extern "C" fn rust_bitcoin_addrv2(data: *const u8, len: usize) -> BfR
     let mut cursor = data_slice;
     let addr = decode_from_slice_unbounded::<AddrV2Payload>(&mut cursor);
     match addr {
-        Err(e) => {
-            if error_chain_contains(&e, "CJDNS") || error_chain_contains(&e, "wrapped IPv4") {
-                return BfResult::skip();
-            }
-            BfResult::fail_with("[]")
+        // rust-bitcoin bug: one reserved entry makes it reject the whole message. Core and btcd
+        // accept the message, also with an internal or bad CJDNS entry. For OnionCat and
+        // IPv4-mapped IPv6, BIP155 says to ignore only the entry.
+        // TODO: remove this arm once rust-bitcoin keeps the other entries: https://github.com/rust-bitcoin/rust-bitcoin/issues/7484
+        Err(_)
+            if payload_fails_with::<AddrV2Payload, AddrV2DecoderError>(data_slice, |e| {
+                matches!(
+                    e,
+                    AddrV2DecoderError::NotCjdns
+                        | AddrV2DecoderError::WrappedIpv4
+                        | AddrV2DecoderError::WrappedOnionCat
+                        | AddrV2DecoderError::InternalInIpv6
+                )
+            }) =>
+        {
+            BfResult::skip()
         }
+        Err(_) => BfResult::fail_with("[]"),
         Ok(payload) => {
             let mut entries: Vec<String> = Vec::new();
             for a in payload.0 {
