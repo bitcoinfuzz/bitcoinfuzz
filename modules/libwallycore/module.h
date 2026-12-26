@@ -17,6 +17,8 @@ public:
   std::optional<std::string> bip32_deserialize_extended_key(
       std::span<const uint8_t> buffer) const override;
   std::optional<std::string>
+  bip32_derive_from_path(std::span<const uint8_t> buffer) const override;
+  std::optional<std::string>
   bech32_segwit_roundtrip(const Bech32SegwitInput &input) const override;
   ~LibwallyCore() noexcept override = default;
 };
