@@ -5,11 +5,14 @@ import org.bitcoinj.base.AddressParser
 import org.bitcoinj.base.BitcoinNetwork
 import org.bitcoinj.base.ScriptType
 import org.bitcoinj.base.SegwitAddress
+import org.bitcoinj.base.exceptions.AddressFormatException
 import org.bitcoinj.crypto.DeterministicKey
 import org.bitcoinj.crypto.HDKeyDerivation
 import java.math.BigInteger
 
 object Wrapper {
+    private val addressParser = AddressParser.getDefault(BitcoinNetwork.MAINNET)
+
     /**
      * Takes raw entropy bytes and returns the serialized master private key (Base58). Seeds bitcoinj
      * refuses as too short are skipped.
@@ -118,10 +121,10 @@ object Wrapper {
     fun parseAddress(bytes: ByteArray): BfResult {
         val address =
             try {
-                AddressParser
-                    .getDefault(BitcoinNetwork.MAINNET)
-                    .parseAddress(String(bytes, Charsets.UTF_8))
-            } catch (e: Exception) {
+                addressParser.parseAddress(bytes.decodeToString(throwOnInvalidSequence = true))
+            } catch (e: CharacterCodingException) {
+                return BfResult.fail("INVALID")
+            } catch (e: AddressFormatException) {
                 return BfResult.fail("INVALID")
             }
         // bitcoinj accepts witness versions 2..16 but has no ScriptType for them; report the
