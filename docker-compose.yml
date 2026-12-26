@@ -552,7 +552,7 @@ services:
       tags:
         - bitcoinfuzz:bip32_derive_from_path
       args:
-        CXXFLAGS: "-DRUST_BITCOIN -DBITCOIN_CORE -DNBITCOIN"
+        CXXFLAGS: "-DRUST_BITCOIN -DBITCOIN_CORE -DNBITCOIN -DLIBWALLY_CORE"
         FUZZ: bip32_derive_from_path
     environment:
       MODULES: ${MODULES:-}
