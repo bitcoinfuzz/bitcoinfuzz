@@ -88,8 +88,8 @@ ifneq ($(findstring -DBITCOINS,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/bitcoins/module.a
 endif
 
-# Add custom mutator module
-ifneq (,$(filter -DCUSTOM_MUTATOR%,$(BASE_CXXFLAGS) $(CXXFLAGS)))
+# P-521's header-only mutator calls the P521 module, not custommutator/module.a.
+ifneq (,$(filter-out -DCUSTOM_MUTATOR_P521_SIGNATURE,$(filter -DCUSTOM_MUTATOR%,$(BASE_CXXFLAGS) $(CXXFLAGS))))
 	MODULES += custommutator/module.a
 endif
 
@@ -107,6 +107,19 @@ endif
 
 ifneq ($(findstring -DRUST_K256,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/rustk256/module.a
+endif
+
+ifneq ($(filter -DGO_STDLIB,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/gostdlib/module.a
+endif
+
+ifneq ($(filter -DP521,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/p521/module.a
+endif
+
+ifneq ($(filter -DOPENSSL,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
+	MODULES += modules/openssl/module.a
+	OPENSSL_LDLIBS := -ldl -pthread
 endif
 
 ifneq ($(findstring -DLIBWALLY_CORE,$(BASE_CXXFLAGS) $(CXXFLAGS)),)                                                                                                                                   
@@ -204,7 +217,7 @@ CXXFLAGS := $(BASE_CXXFLAGS) $(JAVA_CXXFLAGS) $(CXXFLAGS) $(PYTHON_LDFLAGS) $(LI
 
 bitcoinfuzz: main.cpp driver.h driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS)
 	$(CXX) $(CXXFLAGS) -c main.cpp -o main.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -fsanitize=address,fuzzer main.o driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS) $(MODULES) $(NBITCOIN_LIB) $(NLIGHTNING_LIB) $(NBITCOIN_SECP256K1_LIB) -o bitcoinfuzz $(PYTHON_LDFLAGS) $(SODIUM_LDLIBS) $(LIBBITCOIN_LDLIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -fsanitize=address,fuzzer main.o driver.o $(BITCOINFUZZ_OBJS) $(JVM_HELPERS) $(PYTHON_HELPERS) $(MODULES) $(NBITCOIN_LIB) $(NLIGHTNING_LIB) $(NBITCOIN_SECP256K1_LIB) -o bitcoinfuzz $(PYTHON_LDFLAGS) $(SODIUM_LDLIBS) $(LIBBITCOIN_LDLIBS) $(OPENSSL_LDLIBS)
 
 driver.o: driver.cpp driver.h
 	$(CXX) $(CXXFLAGS) -c driver.cpp -o driver.o
@@ -219,6 +232,7 @@ helpers/%.o: helpers/%.cpp helpers/%.h
 
 format:
 	clang-format -i include/bitcoinfuzz/*.h include/bitcoinfuzz/*.cpp driver.cpp driver.h main.cpp helpers/*.cpp helpers/*.h
+	gofmt -w scripts/generate_p521_corpus.go
 
 format-all: format
 	$(MAKE) -C custommutator format
@@ -226,6 +240,7 @@ format-all: format
 
 check-format:
 	clang-format -Werror --fail-on-incomplete-format -n include/bitcoinfuzz/*.h include/bitcoinfuzz/*.cpp driver.cpp driver.h main.cpp helpers/*.cpp helpers/*.h
+	@test -z "$$(gofmt -l scripts/generate_p521_corpus.go)" || { echo "Unformatted: scripts/generate_p521_corpus.go"; exit 1; }
 
 check-format-all:
 	@EXIT_CODE=0; \

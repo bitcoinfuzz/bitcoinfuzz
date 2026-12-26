@@ -120,6 +120,18 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <modules/rustk256/module.h>
 #endif
 
+#ifdef GO_STDLIB
+#include <modules/gostdlib/module.h>
+#endif
+
+#ifdef P521
+#include <modules/p521/module.h>
+#endif
+
+#ifdef OPENSSL
+#include <modules/openssl/module.h>
+#endif
+
 #ifdef LIBWALLY_CORE
 #include <modules/libwallycore/module.h>
 #endif
@@ -196,6 +208,10 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <custommutator/mutators/secp256k1_signature.h>
 #endif
 
+#ifdef CUSTOM_MUTATOR_P521_SIGNATURE
+#include <custommutator/mutators/p521_signature.h>
+#endif
+
 #ifdef CUSTOM_MUTATOR_EXTENDED_KEY
 #include <custommutator/mutators/extended_key.h>
 #endif
@@ -253,6 +269,10 @@ inline void LoadModules([[maybe_unused]] std::shared_ptr<Driver> driver,
 
 #ifdef CUSTOM_MUTATOR_SECP256K1_SIGNATURE
   module_logger.addCustomMutator("SECP256K1 Signature Custom Mutator");
+#endif
+
+#ifdef CUSTOM_MUTATOR_P521_SIGNATURE
+  module_logger.addCustomMutator("P-521 ECDSA Signature Custom Mutator");
 #endif
 
 #ifdef CUSTOM_MUTATOR_BOLT12_OFFER

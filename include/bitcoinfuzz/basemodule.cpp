@@ -134,6 +134,23 @@ BaseModule::pubkey_parse(std::span<const uint8_t> /*buffer*/) const {
   return std::nullopt;
 }
 
+std::optional<std::string> BaseModule::p521_private_to_public_key(
+    std::span<const uint8_t> /*secret*/) const {
+  return std::nullopt;
+}
+
+std::optional<std::string>
+BaseModule::p521_pubkey_parse(std::span<const uint8_t> /*pubkey*/) const {
+  return std::nullopt;
+}
+
+std::optional<std::string>
+BaseModule::p521_ecdsa_verify(std::span<const uint8_t> /*pubkey*/,
+                              std::span<const uint8_t> /*hash*/,
+                              std::span<const uint8_t> /*signature*/) const {
+  return std::nullopt;
+}
+
 std::optional<std::string>
 BaseModule::sign_compact(std::span<const uint8_t> /*buffer*/,
                          std::span<const uint8_t> /*hash*/) const {

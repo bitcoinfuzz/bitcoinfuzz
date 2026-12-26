@@ -144,14 +144,22 @@ contains the module-specific build commands, dependencies, and notes.
 | Module | CXXFLAGS define | Instructions |
 | --- | --- | --- |
 | [Decred-Secp256k1](https://github.com/decred/dcrd/tree/master/dcrec/secp256k1) | `DECRED_SECP256K1` | [modules/decredsecp256k1/README.md](./modules/decredsecp256k1/README.md) |
+| [Go standard library](https://pkg.go.dev/crypto) | `GO_STDLIB` | [modules/gostdlib/README.md](./modules/gostdlib/README.md) |
 | [K256](https://github.com/RustCrypto/elliptic-curves/tree/master/k256) | `RUST_K256` | [modules/rustk256/README.md](./modules/rustk256/README.md) |
 | [Libsecp256k1](https://github.com/bitcoin-core/secp256k1) | `SECP256K1` | [modules/secp256k1/README.md](./modules/secp256k1/README.md) |
 | [NBitcoin-Secp256k1](https://github.com/MetacoSA/NBitcoin/tree/master/NBitcoin.Secp256k1) | `NBITCOIN_SECP256K1` | [modules/nbitcoinsecp256k1/README.md](./modules/nbitcoinsecp256k1/README.md) |
+| [OpenSSL](https://github.com/openssl/openssl) | `OPENSSL` | [modules/openssl/README.md](./modules/openssl/README.md) |
+| [p521-exp](https://github.com/Davidson-Souza/p521-exp) | `P521` | [modules/p521/README.md](./modules/p521/README.md) |
 | [rust-musig2](https://github.com/conduition/rust-musig2) | `RUST_MUSIG2` | [modules/rustmusig2/README.md](./modules/rustmusig2/README.md) |
 | [RustCrypto AES](https://github.com/RustCrypto/block-ciphers/tree/master/aes) | `RUSTCRYPTO_AES` | [modules/rustcryptoaes/README.md](./modules/rustcryptoaes/README.md) |
 | [bdk-sp](https://github.com/bitcoindevkit/bdk-sp) | `BDK_SP` | [modules/bdksp/README.md](./modules/bdksp/README.md) |
 | [BlueWallet SilentPayments](https://github.com/BlueWallet/SilentPayments) | `BLUEWALLET_SP` | [modules/bluewalletsp/README.md](./modules/bluewalletsp/README.md) |
 | [spdk](https://github.com/cygnet3/spdk) | `SPDK` | [modules/spdk/README.md](./modules/spdk/README.md) |
+
+The three P-521 modules compare public-key derivation, SEC1 parsing, and ECDSA
+verification through their public APIs. See [P-521 targets](./RUNNING.md#p-521-targets)
+for input formats, corpus generation, and the intentionally excluded upstream
+protocols.
 
 ### Utreexo Modules
 
