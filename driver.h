@@ -89,5 +89,6 @@ public:
   void Bech32RoundtripTarget(std::span<const uint8_t> buffer) const;
   void Bech32ConvertBitsTarget(std::span<const uint8_t> buffer) const;
   void ShrincsSignTarget(std::span<const uint8_t> buffer) const;
+  void ShrincsVerifyTarget(std::span<const uint8_t> buffer) const;
 };
 } // namespace bitcoinfuzz

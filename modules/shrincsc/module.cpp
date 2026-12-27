@@ -46,5 +46,15 @@ ShrincsC::shrincs_sign(const ShrincsSignInput &input) const {
             Hex(sig.data(), sig_len) + ";verify=" + (valid ? "1" : "0"));
 }
 
+std::optional<std::string> ShrincsC::shrincs_verify(
+    std::span<const uint8_t> pubkey, std::span<const uint8_t> message,
+    std::span<const uint8_t> ctx, std::span<const uint8_t> signature) const {
+  return Ok(::shrincs_verify(message.data(), message.size(), signature.data(),
+                             signature.size(), ctx.data(), ctx.size(),
+                             pubkey.data()) == 1
+                ? "VALID"
+                : "INVALID");
+}
+
 } // namespace module
 } // namespace bitcoinfuzz

@@ -7,10 +7,18 @@ shrincs-bip is not packaged at that commit, so it is installed from the
 [ekzyis/shrincs-bip](https://github.com/ekzyis/shrincs-bip), which only adds
 packaging on top of it.
 
-Used by the `shrincs_sign` target. The reference implementation is
-deliberately naive: every `shrincs_sign` input costs at least one XMSS root
-computation in pure Python, seconds per input. `shrincs_sign` needs it, as
-SHRINCS_C is the only other signer.
+Used by the `shrincs_sign` and `shrincs_verify` targets. The reference
+implementation is deliberately naive: every `shrincs_sign` input costs at least
+one XMSS root computation in pure Python, seconds per input. `shrincs_sign`
+needs it, as SHRINCS_C is the only other signer. `shrincs_verify` can be fuzzed
+without it, and its findings replayed with it:
+
+```bash
+MODULES="SHRINCS_C,HASHSTONE" FUZZ=shrincs_verify ./bitcoinfuzz -max_len=32768
+```
+
+A stateless signature takes 5777 bytes, more than libFuzzer's default
+`-max_len` of 4096.
 
 ## Dependencies
 

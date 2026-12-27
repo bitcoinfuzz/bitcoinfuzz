@@ -6,7 +6,7 @@ submodule. Only its SHRINCS verifier (`src/crypto/shrincs.cpp`) and SHA-256 are
 built; their symbols are prefixed with `hashstone_` so the module links next to
 the bitcoin module.
 
-Hashstone implements verification only.
+Used by the `shrincs_verify` target. Hashstone implements verification only.
 
 ## Build
 

@@ -30,5 +30,21 @@ PyShrincs::shrincs_sign(const ShrincsSignInput &input) const {
   return CallPython("pyshrincs", "shrincs_sign", packed);
 }
 
+std::optional<std::string> PyShrincs::shrincs_verify(
+    std::span<const uint8_t> pubkey, std::span<const uint8_t> message,
+    std::span<const uint8_t> ctx, std::span<const uint8_t> signature) const {
+  // pubkey[48] || ctx_len[2, BE] || message_len[2, BE] || ctx || message ||
+  // signature
+  std::vector<uint8_t> packed(pubkey.begin(), pubkey.end());
+  packed.push_back(static_cast<uint8_t>(ctx.size() >> 8));
+  packed.push_back(static_cast<uint8_t>(ctx.size()));
+  packed.push_back(static_cast<uint8_t>(message.size() >> 8));
+  packed.push_back(static_cast<uint8_t>(message.size()));
+  packed.insert(packed.end(), ctx.begin(), ctx.end());
+  packed.insert(packed.end(), message.begin(), message.end());
+  packed.insert(packed.end(), signature.begin(), signature.end());
+  return CallPython("pyshrincs", "shrincs_verify", packed);
+}
+
 } // namespace module
 } // namespace bitcoinfuzz
