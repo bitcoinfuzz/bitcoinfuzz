@@ -138,6 +138,22 @@ struct Bech32ConvertBitsInput {
   std::vector<uint8_t> data;
 };
 
+// Input for the shrincs_sign target: a SHRINCS key pair derived from seed and
+// sf_structure signs message under ctx.
+struct ShrincsSignInput {
+  std::array<uint8_t, 48> seed{};
+  // FXMSS [shape, depth]. The shape may be unsupported.
+  std::array<uint8_t, 2> sf_structure{};
+  // Number of stateful signatures issued so far; absent, or at least the
+  // number of leaves, signs statelessly.
+  std::optional<uint64_t> state_ctr;
+  // Absent selects deterministic stateless signing.
+  std::optional<std::array<uint8_t, 16>> opt_rand;
+  // Up to 256 bytes, one past the longest valid context.
+  std::vector<uint8_t> ctx;
+  std::vector<uint8_t> message;
+};
+
 // Input for the sighash_compute target. Each module is expected to emulate
 // what its interpreter does for an OP_CHECKSIG execution: truncate the script
 // after the n-th executed OP_CODESEPARATOR (using its own script tokenizer),
@@ -335,6 +351,11 @@ public:
   // "OK:<hex>" or "ERR" when the implementation rejects the input.
   virtual std::optional<std::string>
   bech32_convert_bits(const Bech32ConvertBitsInput &input) const;
+  // Runs SHRINCS keygen, signs with the resulting secret key and verifies that
+  // signature. Returns Fail("KEYGEN_FAIL") or Fail("SIGN_FAIL") when that
+  // step rejects the input, otherwise "pk=<hex>;sig=<hex>;verify=<0|1>".
+  virtual std::optional<std::string>
+  shrincs_sign(const ShrincsSignInput &input) const;
 
   virtual ~BaseModule() noexcept;
 };

@@ -7,6 +7,11 @@ shrincs-bip is not packaged at that commit, so it is installed from the
 [ekzyis/shrincs-bip](https://github.com/ekzyis/shrincs-bip), which only adds
 packaging on top of it.
 
+Used by the `shrincs_sign` target. The reference implementation is
+deliberately naive: every `shrincs_sign` input costs at least one XMSS root
+computation in pure Python, seconds per input. `shrincs_sign` needs it, as
+SHRINCS_C is the only other signer.
+
 ## Dependencies
 
 ```bash
