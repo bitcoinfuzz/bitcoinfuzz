@@ -47,6 +47,8 @@ public:
   bech32_convert_bits(const Bech32ConvertBitsInput &input) const override;
   std::optional<std::string>
   sighash_compute(const SighashComputeInput &input) const override;
+  std::optional<bool> coinbase_bip34(const std::vector<uint8_t> &script_data,
+                                     uint32_t height) const override;
   ~Btcd() noexcept override = default;
 };
 

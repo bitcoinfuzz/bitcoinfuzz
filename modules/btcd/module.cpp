@@ -21,6 +21,16 @@ Btcd::verify_script(const std::vector<uint8_t> &script_sig,
   return BTCDVerifyScript(script_data, script_data2) == 1;
 }
 
+std::optional<bool>
+Btcd::coinbase_bip34(const std::vector<uint8_t> &script_data,
+                     uint32_t height) const {
+  ByteArray script{.data = reinterpret_cast<char *>(
+                       const_cast<uint8_t *>(script_data.data())),
+                   .length = static_cast<int>(script_data.size())};
+
+  return BTCDCoinbaseBip34(script, height) == 1;
+}
+
 std::optional<std::string>
 Btcd::parse_p2p_message(std::span<const uint8_t> buffer) const {
   ByteArray message_data{

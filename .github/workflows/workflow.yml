@@ -352,7 +352,7 @@ jobs:
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "coinbase_bip34"
             target: "coinbase_bip34"
-            cxxflags: "-DBITCOIN_CORE -DLIBBITCOIN_SYSTEM"
+            cxxflags: "-DBITCOIN_CORE -DLIBBITCOIN_SYSTEM -DBTCD"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "addrv2"
             target: "addrv2"

@@ -71,6 +71,22 @@ func bfFailWith(reason string) C.bf_result {
 	}
 }
 
+//export BTCDCoinbaseBip34
+func BTCDCoinbaseBip34(scriptData C.ByteArray, height C.uint32_t) C.int {
+	script := C.GoBytes(unsafe.Pointer(scriptData.data), C.int(scriptData.length))
+
+	tx := wire.NewMsgTx(wire.TxVersion)
+	txIn := wire.NewTxIn(&wire.OutPoint{}, nil, nil)
+	txIn.SignatureScript = script
+	tx.AddTxIn(txIn)
+
+	// The driver keeps height within int32.
+	if blockchain.CheckSerializedHeight(btcutil.NewTx(tx), int32(height)) != nil {
+		return 0
+	}
+	return 1
+}
+
 //export BTCDVerifyScript
 func BTCDVerifyScript(scriptSig C.ByteArray, scriptPubKey C.ByteArray) C.int {
 	script_sig := C.GoBytes(unsafe.Pointer(scriptSig.data), C.int(scriptSig.length))
