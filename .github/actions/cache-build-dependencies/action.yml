@@ -1,9 +1,22 @@
 name: Cache build dependencies
 description: Reuses package-manager downloads across full CI builds without caching build outputs.
+inputs:
+  save:
+    description: Save the caches. Jobs that only download part of the dependencies set this to false and restore Gradle, npm and NuGet only.
+    default: "true"
 runs:
   using: composite
   steps:
+    - name: Compute cache keys
+      id: keys
+      shell: bash
+      run: |
+        echo "gradle=gradle-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('modules/**/*.gradle', 'modules/**/*.gradle.kts', 'modules/**/gradle.properties', 'modules/**/gradle-wrapper.properties', 'modules/**/libs.versions.toml', 'modules/**/gradle.lockfile', 'modules/**/verification-metadata.xml') }}" >> "$GITHUB_OUTPUT"
+        echo "npm=npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/**/package-lock.json') }}" >> "$GITHUB_OUTPUT"
+        echo "nuget=nuget-${{ runner.os }}-${{ runner.arch }}-dotnet10-${{ hashFiles('modules/**/*.csproj', 'modules/**/packages.lock.json') }}" >> "$GITHUB_OUTPUT"
+
     - name: Cache Maven packages and wrapper distributions
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         path: |
@@ -12,6 +25,7 @@ runs:
         key: maven-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('external/eclair/**/pom.xml', 'external/eclair/.mvn/**') }}
 
     - name: Cache Gradle dependencies and wrapper distributions
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         # Cache wrapper distributions and dependency data, not build outputs.
@@ -20,9 +34,21 @@ runs:
           ~/.gradle/caches/modules-2/files-2.1
           ~/.gradle/caches/modules-2/metadata-2.*
           ~/.gradle/caches/modules-2/resources-2.1
-        key: gradle-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('modules/**/*.gradle', 'modules/**/*.gradle.kts', 'modules/**/gradle.properties', 'modules/**/gradle-wrapper.properties', 'modules/**/libs.versions.toml', 'modules/**/gradle.lockfile', 'modules/**/verification-metadata.xml') }}
+        key: ${{ steps.keys.outputs.gradle }}
+
+    - name: Restore Gradle dependencies and wrapper distributions
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ~/.gradle/wrapper/dists
+          ~/.gradle/caches/modules-2/files-2.1
+          ~/.gradle/caches/modules-2/metadata-2.*
+          ~/.gradle/caches/modules-2/resources-2.1
+        key: ${{ steps.keys.outputs.gradle }}
 
     - name: Cache Cargo downloads
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         path: |
@@ -32,6 +58,7 @@ runs:
         key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/**/Cargo.lock', 'modules/**/Cargo.toml') }}
 
     - name: Locate Go module downloads
+      if: inputs.save == 'true'
       id: go-cache
       shell: bash
       run: |
@@ -39,24 +66,42 @@ runs:
         printf 'path=%s/cache/download\n' "$module_cache" >> "$GITHUB_OUTPUT"
 
     - name: Cache Go module downloads
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         path: ${{ steps.go-cache.outputs.path }}
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/**/go.mod', 'modules/**/go.sum') }}
 
     - name: Cache npm downloads
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         path: ~/.npm/_cacache
-        key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/**/package-lock.json') }}
+        key: ${{ steps.keys.outputs.npm }}
+
+    - name: Restore npm downloads
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.npm/_cacache
+        key: ${{ steps.keys.outputs.npm }}
 
     - name: Cache NuGet packages
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         path: ~/.nuget/packages
-        key: nuget-${{ runner.os }}-${{ runner.arch }}-dotnet10-${{ hashFiles('modules/**/*.csproj', 'modules/**/packages.lock.json') }}
+        key: ${{ steps.keys.outputs.nuget }}
+
+    - name: Restore NuGet packages
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/.nuget/packages
+        key: ${{ steps.keys.outputs.nuget }}
 
     - name: Cache pip downloads
+      if: inputs.save == 'true'
       uses: actions/cache@v5
       with:
         # These builds install CI tools inline, not from a Python lockfile.
