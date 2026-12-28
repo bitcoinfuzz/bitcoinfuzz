@@ -180,6 +180,9 @@ extern "C" size_t LLVMFuzzerCustomCrossOver(const uint8_t *in1, size_t in1_size,
     auto out_hrp_vec = cross_over(hrp1_span, hrp2_span, max_out_data_size,
                                   static_cast<unsigned>(std::rand()));
 
+    if (out_hrp_vec.empty()) {
+      return 0;
+    }
     // Convert back to string and ensure null termination
     out_hrp = std::string(out_hrp_vec.begin(),
                           out_hrp_vec.begin() + out_hrp_vec.size());
