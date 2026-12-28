@@ -311,9 +311,10 @@ fn is_known_p2p_divergence(data: &[u8]) -> bool {
         "filterload" => payload_fails_with::<FilterLoad, BloomFlagsDecoderError>(payload, |e| {
             matches!(e, BloomFlagsDecoderError::UnknownFlag(_))
         }),
-        // rust-bitcoin rejects the whole message on purpose for a CJDNS address
-        // outside fc00::/8 or an IPv6 address in the IPv4-mapped, OnionCat or
-        // internal range. Bitcoin Core and btcd decode it and handle the entry.
+        // rust-bitcoin bug: it rejects the whole message for a CJDNS address outside
+        // fc00::/8 or an IPv6 address in the IPv4-mapped, OnionCat or internal range.
+        // Bitcoin Core and btcd decode it and handle the entry.
+        // TODO: remove this arm once fixed: https://github.com/rust-bitcoin/rust-bitcoin/issues/7484
         "addrv2" => payload_fails_with::<AddrV2Payload, AddrV2DecoderError>(payload, |e| {
             matches!(
                 e,
@@ -507,18 +508,8 @@ fn is_routable_ipv4(ip: &Ipv4Addr) -> bool {
     true
 }
 
-// Matches Bitcoin Core's INTERNAL_IN_IPV6_PREFIX (netaddress.h).
-const INTERNAL_IN_IPV6_PREFIX: [u8; 6] = [0xFD, 0x6B, 0x88, 0xC0, 0x87, 0x24];
-
 fn is_routable_ipv6(ip: &Ipv6Addr) -> bool {
     let octets = ip.octets();
-
-    // TODO: remove once rust-bitcoin checks this itself.
-    // https://github.com/rust-bitcoin/rust-bitcoin/issues/6924
-    // Internal (fake) address embedded in IPv6 - never routable.
-    if octets[..INTERNAL_IN_IPV6_PREFIX.len()] == INTERNAL_IN_IPV6_PREFIX {
-        return false;
-    }
 
     // Unspecified, loopback, unique local (RFC 4193 - fc00::/7)
     if ip.is_unspecified() || ip.is_loopback() || ip.is_unique_local() {
@@ -551,12 +542,24 @@ pub unsafe extern "C" fn rust_bitcoin_addrv2(data: *const u8, len: usize) -> BfR
     let mut cursor = data_slice;
     let addr = decode_from_slice_unbounded::<AddrV2Payload>(&mut cursor);
     match addr {
-        Err(e) => {
-            if error_chain_contains(&e, "CJDNS") || error_chain_contains(&e, "wrapped IPv4") {
-                return BfResult::skip();
-            }
-            BfResult::fail_with("[]")
+        // rust-bitcoin bug: one reserved entry makes it reject the whole message. Core and btcd
+        // accept the message, also with an internal or bad CJDNS entry. For OnionCat and
+        // IPv4-mapped IPv6, BIP155 says to ignore only the entry.
+        // TODO: remove this arm once rust-bitcoin keeps the other entries: https://github.com/rust-bitcoin/rust-bitcoin/issues/7484
+        Err(_)
+            if payload_fails_with::<AddrV2Payload, AddrV2DecoderError>(data_slice, |e| {
+                matches!(
+                    e,
+                    AddrV2DecoderError::NotCjdns
+                        | AddrV2DecoderError::WrappedIpv4
+                        | AddrV2DecoderError::WrappedOnionCat
+                        | AddrV2DecoderError::InternalInIpv6
+                )
+            }) =>
+        {
+            BfResult::skip()
         }
+        Err(_) => BfResult::fail_with("[]"),
         Ok(payload) => {
             let mut entries: Vec<String> = Vec::new();
             for a in payload.0 {
@@ -1176,14 +1179,6 @@ pub unsafe extern "C" fn rust_bitcoin_bech32_segwit_roundtrip(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rejects_internal_ipv6_addresses() {
-        let internal_ip = Ipv6Addr::new(
-            0xFD6B, 0x88C0, 0x8724, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005,
-        );
-        assert!(!is_routable_ipv6(&internal_ip));
-    }
 
     #[test]
     fn accepts_normal_public_ipv6_addresses() {
