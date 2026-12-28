@@ -106,6 +106,37 @@ Btcd::sighash_compute(const SighashComputeInput &input) const {
 }
 
 std::optional<std::string>
+Btcd::taproot_sighash_compute(const TaprootSighashComputeInput &input) const {
+  auto to_byte_array = [](const std::vector<uint8_t> &v) {
+    return ByteArray{
+        .data = reinterpret_cast<char *>(const_cast<uint8_t *>(v.data())),
+        .length = static_cast<int>(v.size())};
+  };
+
+  std::vector<uint8_t> flat_prevouts;
+  for (const auto &prevout : input.prevouts) {
+    const uint64_t amt = static_cast<uint64_t>(prevout.amount);
+    for (int shift = 0; shift < 64; shift += 8) {
+      flat_prevouts.push_back(static_cast<uint8_t>((amt >> shift) & 0xff));
+    }
+    const uint32_t spk_len =
+        static_cast<uint32_t>(prevout.script_pubkey.size());
+    for (int shift = 0; shift < 32; shift += 8) {
+      flat_prevouts.push_back(static_cast<uint8_t>((spk_len >> shift) & 0xff));
+    }
+    flat_prevouts.insert(flat_prevouts.end(), prevout.script_pubkey.begin(),
+                         prevout.script_pubkey.end());
+  }
+
+  return TakeResult(BTCDTaprootSighashCompute(
+      to_byte_array(input.tx_bytes), to_byte_array(flat_prevouts),
+      static_cast<uint32_t>(input.prevouts.size()), input.input_index,
+      input.sighash_type, input.is_script_path ? 1 : 0, input.has_annex ? 1 : 0,
+      to_byte_array(input.annex), input.leaf_version,
+      to_byte_array(input.leaf_script), input.codesep_pos));
+}
+
+std::optional<std::string>
 Btcd::bip32_master_keygen(std::span<const uint8_t> buffer) const {
   ByteArray seed;
   seed.data = (char *)buffer.data();

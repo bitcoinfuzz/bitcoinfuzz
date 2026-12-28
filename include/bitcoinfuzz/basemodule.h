@@ -165,6 +165,47 @@ struct SighashComputeInput {
   bool is_segwit_v0;
 };
 
+struct TaprootPrevout {
+  // Output amount in satoshis. Usually in [0, MAX_MONEY] so every library
+  // (including rust-bitcoin's bounded Amount) participates, occasionally an
+  // arbitrary 64-bit value so libraries without a type-level cap still compare.
+  int64_t amount{0};
+  // Serialized scriptPubKey of the spent output. The input being signed carries
+  // a 34-byte P2TR scriptPubKey (OP_1 OP_PUSHBYTES_32 <32B>); sibling inputs
+  // carry arbitrary scriptPubKeys.
+  std::vector<uint8_t> script_pubkey;
+};
+
+// Input for the taproot_sighash_compute target (BIP-341 / BIP-342). Covers both
+// Taproot key-path (SigVersion::TAPROOT) and Tapscript script-path
+// (SigVersion::TAPSCRIPT) sighash computation across all sighash types,
+// multi-input prevout commitments, optional BIP-341 annex, leaf version, and
+// OP_CODESEPARATOR position.
+struct TaprootSighashComputeInput {
+  // Consensus-serialized transaction (with or without witness data).
+  std::vector<uint8_t> tx_bytes;
+  // Spent outputs, one per transaction input in order.
+  std::vector<TaprootPrevout> prevouts;
+  // Index of the input being signed (< prevouts.size()).
+  uint32_t input_index{0};
+  // Raw 1-byte BIP-341 sighash type (valid 0x00..0x03 / 0x81..0x83, or an
+  // invalid byte to exercise rejection).
+  uint8_t sighash_type{0};
+  // false = key-path spend (ext_flag = 0), true = Tapscript spend (ext_flag =
+  // 1).
+  bool is_script_path{false};
+  // Whether a BIP-341 annex is present in the witness stack.
+  bool has_annex{false};
+  // Raw annex bytes (starts with 0x50 when has_annex is true).
+  std::vector<uint8_t> annex;
+  // Tapscript leaf version (even byte != 0x50; typically 0xc0).
+  uint8_t leaf_version{0xc0};
+  // Tapscript leaf script bytes (used when is_script_path is true).
+  std::vector<uint8_t> leaf_script;
+  // Opcode position of the last executed OP_CODESEPARATOR (0xFFFFFFFF if none).
+  uint32_t codesep_pos{0xffffffff};
+};
+
 class BaseModule {
 public:
   const std::string name;
@@ -309,6 +350,8 @@ public:
   partial_merkle_tree(std::span<const uint8_t> buffer) const;
   virtual std::optional<std::string>
   sighash_compute(const SighashComputeInput &input) const;
+  virtual std::optional<std::string>
+  taproot_sighash_compute(const TaprootSighashComputeInput &input) const;
 
   virtual std::optional<std::string>
   bip32_derive_from_path(std::span<const uint8_t> buffer) const;

@@ -15,6 +15,7 @@ import "C"
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -639,6 +640,83 @@ func BTCDSighashCompute(txData C.ByteArray, scriptData C.ByteArray, sigData C.By
 	var h chainhash.Hash
 	copy(h[:], digest)
 	return bfOk(h.String())
+}
+
+// BTCDTaprootSighashCompute computes the BIP-341 / BIP-342 Taproot signature
+// hash (key-path or Tapscript script-path) for an input. Returns the 32-byte
+// digest in raw SHA256 (Schnorr message) byte order as lowercase hex, or "ERR"
+// when the sighash computation rejects the input.
+//
+//export BTCDTaprootSighashCompute
+func BTCDTaprootSighashCompute(txData C.ByteArray, prevoutsData C.ByteArray, numPrevouts C.uint32_t, inputIndex C.uint32_t, sighashType C.uint8_t, isScriptPath C.int, hasAnnex C.int, annexData C.ByteArray, leafVersion C.uint8_t, leafScriptData C.ByteArray, codesepPos C.uint32_t) C.bf_result {
+	// txscript.CalcTaprootSignatureHash does not accept TaprootSigHashOption
+	// (WithAnnex), so key-path spends with an annex cannot be computed through
+	// btcd's public API.
+	if isScriptPath == 0 && hasAnnex != 0 {
+		return bfSkip()
+	}
+
+	txBytes := C.GoBytes(unsafe.Pointer(txData.data), C.int(txData.length))
+	tx, err := btcutil.NewTxFromReader(bytes.NewReader(txBytes))
+	if err != nil {
+		return bfSkip()
+	}
+	msgTx := tx.MsgTx()
+	nPrevouts := int(numPrevouts)
+	idx := int(inputIndex)
+	if len(msgTx.TxIn) == 0 || len(msgTx.TxIn) != nPrevouts || idx >= len(msgTx.TxIn) {
+		return bfSkip()
+	}
+
+	prevoutsBytes := C.GoBytes(unsafe.Pointer(prevoutsData.data), C.int(prevoutsData.length))
+	prevOutsMap := make(map[wire.OutPoint]*wire.TxOut, nPrevouts)
+	off := 0
+	for i := 0; i < nPrevouts; i++ {
+		if len(prevoutsBytes)-off < 12 {
+			return bfSkip()
+		}
+		amt := int64(binary.LittleEndian.Uint64(prevoutsBytes[off : off+8]))
+		off += 8
+		spkLen := int(binary.LittleEndian.Uint32(prevoutsBytes[off : off+4]))
+		off += 4
+		if spkLen < 0 || len(prevoutsBytes)-off < spkLen {
+			return bfSkip()
+		}
+		spk := make([]byte, spkLen)
+		copy(spk, prevoutsBytes[off:off+spkLen])
+		off += spkLen
+		prevOutsMap[msgTx.TxIn[i].PreviousOutPoint] = &wire.TxOut{
+			Value:    amt,
+			PkScript: spk,
+		}
+	}
+
+	fetcher := txscript.NewMultiPrevOutFetcher(prevOutsMap)
+	sigHashes := txscript.NewTxSigHashes(msgTx, fetcher)
+	hType := txscript.SigHashType(sighashType)
+
+	var digest []byte
+	if isScriptPath == 0 {
+		digest, err = txscript.CalcTaprootSignatureHash(sigHashes, hType, msgTx, idx, fetcher)
+	} else {
+		leafScript := C.GoBytes(unsafe.Pointer(leafScriptData.data), C.int(leafScriptData.length))
+		tapLeaf := txscript.NewTapLeaf(txscript.TapscriptLeafVersion(leafVersion), leafScript)
+		var opts []txscript.TaprootSigHashOption
+		if uint32(codesepPos) != 0xffffffff {
+			tapLeafHash := tapLeaf.TapHash()
+			opts = append(opts, txscript.WithBaseTapscriptVersion(uint32(codesepPos), tapLeafHash[:]))
+		}
+		if hasAnnex != 0 {
+			annex := C.GoBytes(unsafe.Pointer(annexData.data), C.int(annexData.length))
+			opts = append(opts, txscript.WithAnnex(annex))
+		}
+		digest, err = txscript.CalcTapscriptSignaturehash(sigHashes, hType, msgTx, idx, fetcher, tapLeaf, opts...)
+	}
+	if err != nil || len(digest) != 32 {
+		return bfFailWith("ERR")
+	}
+
+	return bfOk(hex.EncodeToString(digest))
 }
 
 //export BTCDTransactionEval

@@ -40,6 +40,8 @@ public:
   bech32_segwit_roundtrip(const Bech32SegwitInput &input) const override;
   std::optional<std::string>
   sighash_compute(const SighashComputeInput &input) const override;
+  std::optional<std::string> taproot_sighash_compute(
+      const TaprootSighashComputeInput &input) const override;
   ~Rustbitcoin() noexcept override = default;
 };
 

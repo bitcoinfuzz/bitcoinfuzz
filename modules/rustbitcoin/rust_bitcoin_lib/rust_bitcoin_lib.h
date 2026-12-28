@@ -32,3 +32,10 @@ extern "C" bf_result rust_bitcoin_sighash_compute(
     size_t script_len, const uint8_t *sig_data, size_t sig_len,
     uint32_t input_index, uint32_t n_codesep, uint64_t amount,
     uint32_t sighash_type, bool is_segwit_v0);
+extern "C" bf_result rust_bitcoin_taproot_sighash_compute(
+    const uint8_t *tx_data, size_t tx_len, const uint8_t *prevouts_data,
+    size_t prevouts_len, size_t num_prevouts, uint32_t input_index,
+    uint8_t sighash_type, bool is_script_path, bool has_annex,
+    const uint8_t *annex_data, size_t annex_len, uint8_t leaf_version,
+    const uint8_t *leaf_script_data, size_t leaf_script_len,
+    uint32_t codesep_pos);
