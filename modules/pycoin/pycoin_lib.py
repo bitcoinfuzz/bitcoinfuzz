@@ -1,4 +1,5 @@
 from bfresult import BfResult, fail, ok
+from pycoin.contrib import bech32m
 from pycoin.symbols.btc import network as BTC
 from pycoin.symbols.xtn import network as XTN
 
@@ -77,3 +78,12 @@ def bip32_deserialize_extended_key(data: bytes) -> BfResult:
         f"chaincode={chaincode_hex};"
         f"key={key_hex}"
     )
+
+
+def bech32_convert_bits(data: bytes) -> BfResult:
+    # data is from_bits, to_bits and pad, one byte each, then the groups to regroup.
+    from_bits, to_bits, pad = data[0], data[1], data[2] != 0
+    out = bech32m.convertbits(data[3:], from_bits, to_bits, pad)
+    if out is None:
+        return fail("ERR")
+    return ok("OK:" + bytes(out).hex())
