@@ -15,6 +15,7 @@ import "C"
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,8 @@ import (
 	"github.com/btcsuite/btcd/btcec/v2/ellswift"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/btcutil/v2"
+	"github.com/btcsuite/btcd/btcutil/v2/gcs"
+	"github.com/btcsuite/btcd/btcutil/v2/gcs/builder"
 	"github.com/btcsuite/btcd/btcutil/v2/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg/v2"
 	"github.com/btcsuite/btcd/chainhash/v2"
@@ -1096,6 +1099,130 @@ func BTCDBip32DeserializeExtendedKey(data C.ByteArray) C.bf_result {
 	)
 
 	return bfOk(res)
+}
+
+func goBytesFromByteArray(arr C.ByteArray) []byte {
+	if arr.data == nil || arr.length <= 0 {
+		return []byte{}
+	}
+	return C.GoBytes(unsafe.Pointer(arr.data), arr.length)
+}
+
+func decodeLenPrefixedSlices(data []byte) ([][]byte, bool) {
+	var out [][]byte
+	for len(data) > 0 {
+		if len(data) < 4 {
+			return nil, false
+		}
+		itemLen := int(binary.LittleEndian.Uint32(data[:4]))
+		data = data[4:]
+		if itemLen < 0 || len(data) < itemLen {
+			return nil, false
+		}
+		out = append(out, data[:itemLen])
+		data = data[itemLen:]
+	}
+	return out, true
+}
+
+//export BTCDBip158BlockFilter
+func BTCDBip158BlockFilter(
+	blockData C.ByteArray,
+	prevoutsData C.ByteArray,
+	prevHeaderData C.ByteArray,
+	queriesData C.ByteArray,
+	singleQueryData C.ByteArray,
+) C.bf_result {
+	blockBytes := goBytesFromByteArray(blockData)
+	prevoutsBytes := goBytesFromByteArray(prevoutsData)
+	prevHeaderBytes := goBytesFromByteArray(prevHeaderData)
+	queriesBytes := goBytesFromByteArray(queriesData)
+	singleQuery := goBytesFromByteArray(singleQueryData)
+
+	if len(prevHeaderBytes) != chainhash.HashSize {
+		return bfFailWith("ERR")
+	}
+
+	var msgBlock wire.MsgBlock
+	reader := bytes.NewReader(blockBytes)
+	if err := msgBlock.Deserialize(reader); err != nil || reader.Len() != 0 {
+		return bfFailWith("ERR")
+	}
+
+	prevoutScripts, ok := decodeLenPrefixedSlices(prevoutsBytes)
+	if !ok {
+		return bfFailWith("ERR")
+	}
+	expectedPrevouts := 0
+	for i := 1; i < len(msgBlock.Transactions); i++ {
+		expectedPrevouts += len(msgBlock.Transactions[i].TxIn)
+	}
+	if len(prevoutScripts) != expectedPrevouts {
+		return bfFailWith("ERR")
+	}
+
+	queryElements, ok := decodeLenPrefixedSlices(queriesBytes)
+	if !ok {
+		return bfFailWith("ERR")
+	}
+
+	filter, err := builder.BuildBasicFilter(&msgBlock, prevoutScripts)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	encoded, err := filter.NBytes()
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	filterHash, err := builder.GetFilterHash(filter)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	var prevHeader chainhash.Hash
+	copy(prevHeader[:], prevHeaderBytes)
+	filterHeader, err := builder.MakeHeaderForFilter(filter, prevHeader)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	decoded, err := gcs.FromNBytes(builder.DefaultP, builder.DefaultM, encoded)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	blockHash := msgBlock.BlockHash()
+	key := builder.DeriveKey(&blockHash)
+
+	matchAny, err := decoded.MatchAny(key, queryElements)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	matchOne, err := decoded.Match(key, singleQuery)
+	if err != nil {
+		return bfFailWith("ERR")
+	}
+
+	anyBit := 0
+	if matchAny {
+		anyBit = 1
+	}
+	oneBit := 0
+	if matchOne {
+		oneBit = 1
+	}
+
+	return bfOk(fmt.Sprintf(
+		"filter=%s;hash=%s;header=%s;any=%d;one=%d",
+		hex.EncodeToString(encoded),
+		hex.EncodeToString(filterHash[:]),
+		hex.EncodeToString(filterHeader[:]),
+		anyBit,
+		oneBit,
+	))
 }
 
 func main() {}

@@ -1656,6 +1656,309 @@ void Driver::Bech32RoundtripTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+namespace {
+constexpr uint8_t OP_RETURN_OPCODE = 0x6a;
+
+void AppendLe32(std::vector<uint8_t> &out, uint32_t v) {
+  out.push_back(static_cast<uint8_t>(v & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 8) & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 16) & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 24) & 0xff));
+}
+
+void AppendLe64(std::vector<uint8_t> &out, uint64_t v) {
+  for (int i = 0; i < 8; ++i) {
+    out.push_back(static_cast<uint8_t>((v >> (i * 8)) & 0xff));
+  }
+}
+
+void AppendCompactSize(std::vector<uint8_t> &out, size_t n) {
+  if (n < 0xfd) {
+    out.push_back(static_cast<uint8_t>(n));
+  } else if (n <= 0xffff) {
+    out.push_back(0xfd);
+    out.push_back(static_cast<uint8_t>(n & 0xff));
+    out.push_back(static_cast<uint8_t>((n >> 8) & 0xff));
+  } else {
+    out.push_back(0xfe);
+    AppendLe32(out, static_cast<uint32_t>(n));
+  }
+}
+
+void AppendVarBytes(std::vector<uint8_t> &out,
+                    const std::vector<uint8_t> &bytes) {
+  AppendCompactSize(out, bytes.size());
+  out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+std::vector<uint8_t>
+GenerateBip158Script(FuzzedDataProvider &provider,
+                     std::vector<std::vector<uint8_t>> &pool,
+                     bool allow_duplicates) {
+  const uint8_t kind = provider.ConsumeIntegralInRange<uint8_t>(0, 7);
+  std::vector<uint8_t> script;
+  if (kind == 0) {
+    // Empty script: excluded by BIP-158 in both outputs and prevouts.
+    return script;
+  } else if (kind == 1) {
+    // OP_RETURN script: excluded in outputs, included in spent prevouts.
+    const size_t payload_len = provider.ConsumeIntegralInRange<size_t>(0, 40);
+    script.reserve(1 + payload_len);
+    script.push_back(OP_RETURN_OPCODE);
+    auto payload = provider.ConsumeBytes<uint8_t>(payload_len);
+    script.insert(script.end(), payload.begin(), payload.end());
+  } else if (kind == 2 && allow_duplicates && !pool.empty()) {
+    // Reuse a previously generated script to exercise set deduplication.
+    const size_t idx =
+        provider.ConsumeIntegralInRange<size_t>(0, pool.size() - 1);
+    return pool[idx];
+  } else if (kind == 3) {
+    // Long script crossing the 252-byte CompactSize script-length boundary.
+    const size_t len = provider.ConsumeIntegralInRange<size_t>(253, 300);
+    script = provider.ConsumeBytes<uint8_t>(len);
+  } else {
+    const size_t len = provider.ConsumeIntegralInRange<size_t>(1, 40);
+    script = provider.ConsumeBytes<uint8_t>(len);
+  }
+  if (pool.size() < 64) {
+    pool.push_back(script);
+  }
+  return script;
+}
+
+std::vector<uint8_t>
+GenerateBip158Query(FuzzedDataProvider &provider,
+                    const std::vector<std::vector<uint8_t>> &pool) {
+  const uint8_t kind = provider.ConsumeIntegralInRange<uint8_t>(0, 5);
+  if (kind == 0) {
+    return {};
+  } else if (kind == 1 && !pool.empty()) {
+    const size_t idx =
+        provider.ConsumeIntegralInRange<size_t>(0, pool.size() - 1);
+    return pool[idx];
+  } else if (kind == 2 && !pool.empty()) {
+    const size_t idx =
+        provider.ConsumeIntegralInRange<size_t>(0, pool.size() - 1);
+    std::vector<uint8_t> mutated = pool[idx];
+    if (!mutated.empty()) {
+      const size_t pos =
+          provider.ConsumeIntegralInRange<size_t>(0, mutated.size() - 1);
+      mutated[pos] ^= provider.ConsumeIntegralInRange<uint8_t>(1, 255);
+    } else {
+      mutated.push_back(provider.ConsumeIntegral<uint8_t>());
+    }
+    return mutated;
+  } else if (kind == 3) {
+    const size_t payload_len = provider.ConsumeIntegralInRange<size_t>(0, 20);
+    std::vector<uint8_t> s;
+    s.reserve(1 + payload_len);
+    s.push_back(OP_RETURN_OPCODE);
+    auto payload = provider.ConsumeBytes<uint8_t>(payload_len);
+    s.insert(s.end(), payload.begin(), payload.end());
+    return s;
+  }
+  const size_t len = provider.ConsumeIntegralInRange<size_t>(1, 40);
+  return provider.ConsumeBytes<uint8_t>(len);
+}
+
+void AppendSerializedTx(std::vector<uint8_t> &out, uint32_t version,
+                        bool is_coinbase, bool use_witness,
+                        const std::vector<std::vector<uint8_t>> &script_sigs,
+                        uint32_t &next_vout,
+                        const std::vector<std::vector<uint8_t>> &output_scripts,
+                        uint32_t locktime,
+                        const std::vector<uint8_t> &witness_item) {
+  AppendLe32(out, version);
+  if (use_witness) {
+    out.push_back(0x00);
+    out.push_back(0x01);
+  }
+  AppendCompactSize(out, script_sigs.size());
+  for (size_t i = 0; i < script_sigs.size(); ++i) {
+    if (is_coinbase) {
+      out.insert(out.end(), 32, 0x00);
+      AppendLe32(out, 0xffffffffu);
+    } else {
+      out.push_back(0x01);
+      out.insert(out.end(), 31, 0x00);
+      AppendLe32(out, next_vout++);
+    }
+    AppendVarBytes(out, script_sigs[i]);
+    AppendLe32(out, 0xffffffffu);
+  }
+  AppendCompactSize(out, output_scripts.size());
+  for (const auto &spk : output_scripts) {
+    AppendLe64(out, 0);
+    AppendVarBytes(out, spk);
+  }
+  if (use_witness) {
+    for (size_t i = 0; i < script_sigs.size(); ++i) {
+      if (i == 0) {
+        // BIP-144 requires at least one non-empty witness stack when the
+        // witness flag is present.
+        AppendCompactSize(out, 1);
+        AppendVarBytes(out, witness_item);
+      } else {
+        AppendCompactSize(out, 0);
+      }
+    }
+  }
+  AppendLe32(out, locktime);
+}
+} // namespace
+
+void Driver::Bip158BlockFilterTarget(std::span<const uint8_t> buffer) const {
+  FuzzedDataProvider provider(buffer.data(), buffer.size());
+
+  Bip158BlockFilterInput input;
+
+  std::vector<uint8_t> tx_section;
+  std::vector<std::vector<uint8_t>> pool;
+  uint32_t next_vout = 0;
+
+  // Mode 0: empty filter (N = 0, all outputs empty/OP_RETURN, prevouts empty).
+  // Mode 1: high-cardinality block crossing CompactSize N = 253 (0xfd).
+  // Modes 2..15: general structured blocks with mixed scripts, duplicates,
+  // OP_RETURN outputs/prevouts, and optional BIP-144 witness transactions.
+  const uint8_t mode = provider.ConsumeIntegralInRange<uint8_t>(0, 15);
+  const std::vector<uint8_t> coinbase_sig{0x03, 0x01, 0x02, 0x03};
+  const std::vector<uint8_t> witness_item{0x01, 0x02, 0x03, 0x04};
+
+  if (mode == 0) {
+    const size_t num_non_cb = provider.ConsumeIntegralInRange<size_t>(0, 2);
+    AppendCompactSize(tx_section, 1 + num_non_cb);
+
+    std::vector<std::vector<uint8_t>> cb_outputs;
+    const size_t n_out = provider.ConsumeIntegralInRange<size_t>(1, 3);
+    for (size_t i = 0; i < n_out; ++i) {
+      if (provider.ConsumeBool()) {
+        cb_outputs.push_back({});
+      } else {
+        std::vector<uint8_t> opret{OP_RETURN_OPCODE};
+        auto payload = provider.ConsumeBytes<uint8_t>(
+            provider.ConsumeIntegralInRange<size_t>(0, 16));
+        opret.insert(opret.end(), payload.begin(), payload.end());
+        pool.push_back(opret);
+        cb_outputs.push_back(std::move(opret));
+      }
+    }
+    AppendSerializedTx(tx_section, 2, /*is_coinbase=*/true,
+                       provider.ConsumeBool(), {coinbase_sig}, next_vout,
+                       cb_outputs, 0, witness_item);
+
+    for (size_t t = 0; t < num_non_cb; ++t) {
+      const size_t n_in = provider.ConsumeIntegralInRange<size_t>(1, 3);
+      std::vector<std::vector<uint8_t>> sigs(n_in);
+      for (size_t i = 0; i < n_in; ++i) {
+        input.prevout_scripts.push_back({});
+      }
+      std::vector<std::vector<uint8_t>> outs{{OP_RETURN_OPCODE, 0x01}};
+      AppendSerializedTx(tx_section, 2, /*is_coinbase=*/false,
+                         provider.ConsumeBool(), sigs, next_vout, outs, 0,
+                         witness_item);
+    }
+  } else if (mode == 1) {
+    const size_t n_cb_outs = provider.ConsumeIntegralInRange<size_t>(128, 140);
+    const size_t n_prevouts = provider.ConsumeIntegralInRange<size_t>(125, 135);
+    const uint8_t salt = provider.ConsumeIntegral<uint8_t>();
+
+    AppendCompactSize(tx_section, 2);
+
+    std::vector<std::vector<uint8_t>> cb_outputs;
+    cb_outputs.reserve(n_cb_outs);
+    for (size_t i = 0; i < n_cb_outs; ++i) {
+      std::vector<uint8_t> spk{0x51, static_cast<uint8_t>(i & 0xff),
+                               static_cast<uint8_t>((i >> 8) & 0xff), salt};
+      if (i < 16)
+        pool.push_back(spk);
+      cb_outputs.push_back(std::move(spk));
+    }
+    AppendSerializedTx(tx_section, 2, /*is_coinbase=*/true,
+                       /*use_witness=*/false, {coinbase_sig}, next_vout,
+                       cb_outputs, 0, witness_item);
+
+    std::vector<std::vector<uint8_t>> sigs(n_prevouts);
+    input.prevout_scripts.reserve(n_prevouts);
+    for (size_t i = 0; i < n_prevouts; ++i) {
+      std::vector<uint8_t> spk{0x00, static_cast<uint8_t>(i & 0xff),
+                               static_cast<uint8_t>((i >> 8) & 0xff), salt};
+      if (i < 16)
+        pool.push_back(spk);
+      input.prevout_scripts.push_back(std::move(spk));
+    }
+    std::vector<std::vector<uint8_t>> spend_outs{{OP_RETURN_OPCODE}};
+    AppendSerializedTx(tx_section, 2, /*is_coinbase=*/false,
+                       /*use_witness=*/false, sigs, next_vout, spend_outs, 0,
+                       witness_item);
+  } else {
+    const size_t num_non_cb = provider.ConsumeIntegralInRange<size_t>(0, 5);
+    AppendCompactSize(tx_section, 1 + num_non_cb);
+
+    const size_t n_cb_outs = provider.ConsumeIntegralInRange<size_t>(1, 6);
+    std::vector<std::vector<uint8_t>> cb_outputs;
+    cb_outputs.reserve(n_cb_outs);
+    for (size_t i = 0; i < n_cb_outs; ++i) {
+      cb_outputs.push_back(GenerateBip158Script(provider, pool, true));
+    }
+    AppendSerializedTx(tx_section, 2, /*is_coinbase=*/true,
+                       provider.ConsumeBool(), {coinbase_sig}, next_vout,
+                       cb_outputs, 0, witness_item);
+
+    for (size_t t = 0; t < num_non_cb; ++t) {
+      const size_t n_in = provider.ConsumeIntegralInRange<size_t>(1, 5);
+      const size_t n_out = provider.ConsumeIntegralInRange<size_t>(1, 5);
+      std::vector<std::vector<uint8_t>> sigs;
+      sigs.reserve(n_in);
+      for (size_t i = 0; i < n_in; ++i) {
+        sigs.push_back(provider.ConsumeBytes<uint8_t>(
+            provider.ConsumeIntegralInRange<size_t>(0, 8)));
+        input.prevout_scripts.push_back(
+            GenerateBip158Script(provider, pool, true));
+      }
+      std::vector<std::vector<uint8_t>> outs;
+      outs.reserve(n_out);
+      for (size_t i = 0; i < n_out; ++i) {
+        outs.push_back(GenerateBip158Script(provider, pool, true));
+      }
+      AppendSerializedTx(tx_section, 2, /*is_coinbase=*/false,
+                         provider.ConsumeBool(), sigs, next_vout, outs, 0,
+                         witness_item);
+    }
+  }
+
+  const size_t num_queries = provider.ConsumeIntegralInRange<size_t>(0, 16);
+  input.query_elements.reserve(num_queries);
+  for (size_t i = 0; i < num_queries; ++i) {
+    input.query_elements.push_back(GenerateBip158Query(provider, pool));
+  }
+  input.single_query = GenerateBip158Query(provider, pool);
+
+  // Consume the 80-byte block header and 32-byte previous filter header after
+  // scripts and queries so small inputs still generate non-empty filters while
+  // larger inputs vary the full header (SipHash key) and prev_filter_header.
+  std::vector<uint8_t> header = ConsumeFixedLengthByteVector(provider, 80);
+  std::vector<uint8_t> prev_hdr = ConsumeFixedLengthByteVector(provider, 32);
+  std::copy(prev_hdr.begin(), prev_hdr.end(), input.prev_filter_header.begin());
+
+  input.block_bytes.reserve(header.size() + tx_section.size());
+  input.block_bytes.insert(input.block_bytes.end(), header.begin(),
+                           header.end());
+  input.block_bytes.insert(input.block_bytes.end(), tx_section.begin(),
+                           tx_section.end());
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+
+  for (auto &module : modules) {
+    std::optional<std::string> res{module.second->bip158_block_filter(input)};
+    if (!res.has_value())
+      continue;
+
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "BIP-158 block filter mismatch");
+  }
+}
+
 void Driver::Run(const uint8_t *data, const size_t size,
                  const std::string &target) const {
   std::span<const uint8_t> buffer{data, size};
@@ -1755,6 +2058,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->Bech32RoundtripTarget(buffer);
   } else if (target == "bech32_convert_bits") {
     this->Bech32ConvertBitsTarget(buffer);
+  } else if (target == "bip158_block_filter") {
+    this->Bip158BlockFilterTarget(buffer);
   } else {
     std::cout << "Unknown target: " << target << std::endl;
     std::abort();

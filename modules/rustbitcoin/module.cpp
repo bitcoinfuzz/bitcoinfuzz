@@ -104,5 +104,32 @@ Rustbitcoin::sighash_compute(const SighashComputeInput &input) const {
       input.amount, input.sighash_type, input.is_segwit_v0));
 }
 
+namespace {
+std::vector<uint8_t>
+EncodeLenPrefixedList(const std::vector<std::vector<uint8_t>> &items) {
+  std::vector<uint8_t> flat;
+  for (const auto &item : items) {
+    const uint32_t len = static_cast<uint32_t>(item.size());
+    flat.push_back(static_cast<uint8_t>(len & 0xff));
+    flat.push_back(static_cast<uint8_t>((len >> 8) & 0xff));
+    flat.push_back(static_cast<uint8_t>((len >> 16) & 0xff));
+    flat.push_back(static_cast<uint8_t>((len >> 24) & 0xff));
+    flat.insert(flat.end(), item.begin(), item.end());
+  }
+  return flat;
+}
+} // namespace
+
+std::optional<std::string>
+Rustbitcoin::bip158_block_filter(const Bip158BlockFilterInput &input) const {
+  const auto prevouts_flat = EncodeLenPrefixedList(input.prevout_scripts);
+  const auto queries_flat = EncodeLenPrefixedList(input.query_elements);
+  return TakeResult(rust_bitcoin_bip158_block_filter(
+      input.block_bytes.data(), input.block_bytes.size(), prevouts_flat.data(),
+      prevouts_flat.size(), input.prev_filter_header.data(),
+      input.prev_filter_header.size(), queries_flat.data(), queries_flat.size(),
+      input.single_query.data(), input.single_query.size()));
+}
+
 } // namespace module
 } // namespace bitcoinfuzz

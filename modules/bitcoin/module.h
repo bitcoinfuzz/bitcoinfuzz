@@ -56,6 +56,8 @@ public:
   bech32_convert_bits(const Bech32ConvertBitsInput &input) const override;
   std::optional<std::string> silentpayments_scan_outputs(
       const SilentPaymentsScanOutputsInput &input) const override;
+  std::optional<std::string>
+  bip158_block_filter(const Bip158BlockFilterInput &input) const override;
   ~Bitcoin() noexcept override = default;
 };
 

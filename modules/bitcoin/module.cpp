@@ -12,6 +12,7 @@ const TranslateFn G_TRANSLATION_FUN{nullptr};
 #include "base58.h"
 #include "bech32.h"
 #include "blockencodings.h"
+#include "blockfilter.h"
 #include "chainparams.h"
 #include "coins.h"
 #include "common/bip352.h"
@@ -35,6 +36,7 @@ const TranslateFn G_TRANSLATION_FUN{nullptr};
 #include "secp256k1.h"
 #include "span.h"
 #include "streams.h"
+#include "undo.h"
 #include "util/bip32.h"
 #include "util/chaintype.h"
 #include "util/strencodings.h"
@@ -1244,6 +1246,71 @@ std::optional<std::string> Bitcoin::silentpayments_scan_outputs(
     result += entries[i];
   }
   return Ok(result);
+}
+
+std::optional<std::string>
+Bitcoin::bip158_block_filter(const Bip158BlockFilterInput &input) const {
+  CBlock block;
+  try {
+    SpanReader stream{std::as_bytes(std::span{input.block_bytes})};
+    stream >> TX_WITH_WITNESS(block);
+    if (!stream.empty()) {
+      return Fail("ERR");
+    }
+  } catch (const std::exception &) {
+    return Fail("ERR");
+  }
+
+  CBlockUndo block_undo;
+  size_t prevout_idx = 0;
+  for (size_t tx_idx = 1; tx_idx < block.vtx.size(); ++tx_idx) {
+    CTxUndo tx_undo;
+    const size_t n_in = block.vtx[tx_idx]->vin.size();
+    if (prevout_idx + n_in > input.prevout_scripts.size()) {
+      return Fail("ERR");
+    }
+    tx_undo.vprevout.reserve(n_in);
+    for (size_t i = 0; i < n_in; ++i) {
+      const auto &s = input.prevout_scripts[prevout_idx++];
+      tx_undo.vprevout.emplace_back(CTxOut(0, CScript(s.begin(), s.end())),
+                                    /*nHeightIn=*/1, /*fCoinBaseIn=*/false);
+    }
+    block_undo.vtxundo.push_back(std::move(tx_undo));
+  }
+  if (prevout_idx != input.prevout_scripts.size()) {
+    return Fail("ERR");
+  }
+
+  try {
+    BlockFilter filter(BlockFilterType::BASIC, block, block_undo);
+    const auto &encoded = filter.GetEncodedFilter();
+    const uint256 filter_hash = filter.GetHash();
+
+    uint256 prev_header;
+    std::copy(input.prev_filter_header.begin(), input.prev_filter_header.end(),
+              prev_header.begin());
+    const uint256 filter_header = filter.ComputeHeader(prev_header);
+
+    BlockFilter decoded(BlockFilterType::BASIC, block.GetHash(), encoded,
+                        /*skip_decode_check=*/false);
+
+    GCSFilter::ElementSet query_set;
+    query_set.reserve(input.query_elements.size());
+    for (const auto &q : input.query_elements) {
+      query_set.emplace(q.begin(), q.end());
+    }
+    const bool match_any = decoded.GetFilter().MatchAny(query_set);
+
+    const GCSFilter::Element single_elem(input.single_query.begin(),
+                                         input.single_query.end());
+    const bool match_one = decoded.GetFilter().Match(single_elem);
+
+    return Ok("filter=" + HexStr(encoded) + ";hash=" + HexStr(filter_hash) +
+              ";header=" + HexStr(filter_header) + ";any=" +
+              (match_any ? "1" : "0") + ";one=" + (match_one ? "1" : "0"));
+  } catch (const std::exception &) {
+    return Fail("ERR");
+  }
 }
 
 } // namespace module
