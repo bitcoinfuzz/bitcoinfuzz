@@ -10,7 +10,30 @@ RUST_LIB_PATH := ./rust_bitcoin_lib/target/$(RUST_TARGET)/release/librust_bitcoi
 # other Rust modules pinning the same secp256k1-sys version.
 SYMBOL_PREFIX ?= rustbitcoin
 
+RUST_BITCOIN_COMMIT ?= $(COMMIT)
+RUST_BITCOIN_BRANCH ?= $(BRANCH)
+RUST_BITCOIN_PR ?= $(PR)
+RUST_BITCOIN_REPO ?= $(REPO)
+RUST_BITCOIN_DEFAULT_REPO := https://github.com/rust-bitcoin/rust-bitcoin.git
+RUST_BITCOIN_OVERRIDE := $(strip $(RUST_BITCOIN_COMMIT)$(RUST_BITCOIN_BRANCH)$(RUST_BITCOIN_PR)$(RUST_BITCOIN_REPO))
+
+ifneq ($(RUST_BITCOIN_OVERRIDE),)
+CARGO_MANIFEST_FLAGS := --manifest-path target/override/Cargo.toml --target-dir target
+else
+CARGO_MANIFEST_FLAGS :=
+endif
+
 $(RUST_LIB_PATH):
+ifneq ($(RUST_BITCOIN_OVERRIDE),)
+	COMMIT='$(RUST_BITCOIN_COMMIT)' \
+	BRANCH='$(RUST_BITCOIN_BRANCH)' \
+	PR='$(RUST_BITCOIN_PR)' \
+	REPO='$(RUST_BITCOIN_REPO)' \
+		bash ../../scripts/cargo_override.sh \
+			./rust_bitcoin_lib/Cargo.toml \
+			$(RUST_BITCOIN_DEFAULT_REPO) \
+			./rust_bitcoin_lib/target/override/Cargo.toml
+endif
 	cd rust_bitcoin_lib && \
 	RUSTFLAGS="\
 		-Z sanitizer=address \
@@ -20,7 +43,7 @@ $(RUST_LIB_PATH):
 		-C llvm-args=-sanitizer-coverage-pc-table \
 		-C llvm-args=-sanitizer-coverage-level=4 \
 		-C llvm-args=-simplifycfg-branch-fold-threshold=0" \
-	cargo +nightly build --release --target $(RUST_TARGET)
+	cargo +nightly build --release $(CARGO_MANIFEST_FLAGS) --target $(RUST_TARGET)
 
 cargo: $(RUST_LIB_PATH)
 

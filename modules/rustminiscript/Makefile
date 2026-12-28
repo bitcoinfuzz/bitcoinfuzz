@@ -7,7 +7,30 @@ RUST_MINISCRIPT_LIB_PATH := ./rust_miniscript_lib/target/release/librust_miniscr
 # other Rust modules pinning the same secp256k1-sys version.
 SYMBOL_PREFIX ?= rustminiscript
 
+RUST_MINISCRIPT_COMMIT ?= $(COMMIT)
+RUST_MINISCRIPT_BRANCH ?= $(BRANCH)
+RUST_MINISCRIPT_PR ?= $(PR)
+RUST_MINISCRIPT_REPO ?= $(REPO)
+RUST_MINISCRIPT_DEFAULT_REPO := https://git.rust-bitcoin.org/rust-bitcoin/rust-miniscript.git
+RUST_MINISCRIPT_OVERRIDE := $(strip $(RUST_MINISCRIPT_COMMIT)$(RUST_MINISCRIPT_BRANCH)$(RUST_MINISCRIPT_PR)$(RUST_MINISCRIPT_REPO))
+
+ifneq ($(RUST_MINISCRIPT_OVERRIDE),)
+CARGO_MANIFEST_FLAGS := --manifest-path target/override/Cargo.toml --target-dir target
+else
+CARGO_MANIFEST_FLAGS :=
+endif
+
 $(RUST_MINISCRIPT_LIB_PATH):
+ifneq ($(RUST_MINISCRIPT_OVERRIDE),)
+	COMMIT='$(RUST_MINISCRIPT_COMMIT)' \
+	BRANCH='$(RUST_MINISCRIPT_BRANCH)' \
+	PR='$(RUST_MINISCRIPT_PR)' \
+	REPO='$(RUST_MINISCRIPT_REPO)' \
+		bash ../../scripts/cargo_override.sh \
+			./rust_miniscript_lib/Cargo.toml \
+			$(RUST_MINISCRIPT_DEFAULT_REPO) \
+			./rust_miniscript_lib/target/override/Cargo.toml
+endif
 	cd rust_miniscript_lib && \
 	RUSTFLAGS="\
 		-Z sanitizer=address \
@@ -17,7 +40,7 @@ $(RUST_MINISCRIPT_LIB_PATH):
 		-C llvm-args=-sanitizer-coverage-pc-table \
 		-C llvm-args=-sanitizer-coverage-level=4 \
 		-C llvm-args=-simplifycfg-branch-fold-threshold=0" \
-	cargo +nightly build --release
+	cargo +nightly build --release $(CARGO_MANIFEST_FLAGS)
 
 cargo: $(RUST_MINISCRIPT_LIB_PATH)
 
