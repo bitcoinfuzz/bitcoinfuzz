@@ -861,7 +861,11 @@ pub unsafe extern "C" fn rust_bitcoin_sighash_compute(
     sighash_type: u32,
     is_segwit_v0: bool,
 ) -> BfResult {
-    let tx_slice = slice::from_raw_parts(tx_data, tx_len);
+    let tx_slice = if tx_len == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(tx_data, tx_len)
+    };
     let mut cursor = tx_slice;
     let tx: bitcoin::Transaction = match decode_from_slice_unbounded(&mut cursor) {
         Ok(tx) => tx,
@@ -872,7 +876,11 @@ pub unsafe extern "C" fn rust_bitcoin_sighash_compute(
     }
     let idx = (input_index as usize) % tx.inputs.len();
 
-    let script = slice::from_raw_parts(script_data, script_len);
+    let script = if script_len == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(script_data, script_len)
+    };
     let script = truncate_after_codesep(script, n_codesep);
 
     let mut cache = bitcoin::sighash::SighashCache::new(&tx);
@@ -901,7 +909,11 @@ pub unsafe extern "C" fn rust_bitcoin_sighash_compute(
         // Legacy: drop the signature being checked, then all remaining
         // OP_CODESEPARATORs (the order matches Core: FindAndDelete runs
         // before the serializer strips separators).
-        let sig = slice::from_raw_parts(sig_data, sig_len);
+        let sig = if sig_len == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(sig_data, sig_len)
+        };
         let cleaned = strip_codeseps(&find_and_delete(script, sig));
         match cache.legacy_signature_hash(
             idx,
@@ -1176,6 +1188,12 @@ pub unsafe extern "C" fn rust_bitcoin_bech32_segwit_roundtrip(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitcoin::encoding::encode_to_vec;
+    use bitcoin::locktime::absolute::LockTime;
+    use bitcoin::transaction::Version;
+    use bitcoin::{
+        Amount, OutPoint, ScriptPubKeyBuf, ScriptSigBuf, Sequence, TxIn, TxOut, Txid, Witness,
+    };
 
     #[test]
     fn rejects_internal_ipv6_addresses() {
@@ -1195,5 +1213,98 @@ mod tests {
     fn rejects_unique_local_ipv6_addresses() {
         let unique_local_ip = Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 1);
         assert!(!is_routable_ipv6(&unique_local_ip));
+    }
+
+    fn valid_sighash_transaction() -> Vec<u8> {
+        let tx = Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            inputs: vec![TxIn {
+                previous_output: OutPoint {
+                    txid: Txid::COINBASE_PREVOUT,
+                    vout: 0,
+                },
+                script_sig: ScriptSigBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            outputs: vec![TxOut {
+                amount: Amount::ZERO,
+                script_pubkey: ScriptPubKeyBuf::new(),
+            }],
+        };
+        assert!(!tx.is_coinbase());
+        encode_to_vec(&tx)
+    }
+
+    #[test]
+    fn sighash_ffi_accepts_null_empty_transaction_pointer() {
+        let dangling = std::ptr::NonNull::<u8>::dangling().as_ptr();
+        let result = unsafe {
+            rust_bitcoin_sighash_compute(
+                std::ptr::null(),
+                0,
+                dangling,
+                0,
+                dangling,
+                0,
+                0,
+                0,
+                0,
+                1,
+                false,
+            )
+        };
+        let (status, data) = result.into_test_parts();
+        assert_eq!(status, ffi::TestBfStatus::Skip);
+        assert!(data.is_empty());
+    }
+
+    #[test]
+    fn sighash_ffi_accepts_null_empty_script_pointer() {
+        let tx_bytes = valid_sighash_transaction();
+        let dangling = std::ptr::NonNull::<u8>::dangling().as_ptr();
+        let result = unsafe {
+            rust_bitcoin_sighash_compute(
+                tx_bytes.as_ptr(),
+                tx_bytes.len(),
+                std::ptr::null(),
+                0,
+                dangling,
+                0,
+                0,
+                0,
+                0,
+                1,
+                false,
+            )
+        };
+        let (status, data) = result.into_test_parts();
+        assert_eq!(status, ffi::TestBfStatus::Ok);
+        assert_eq!(data.len(), 64);
+    }
+
+    #[test]
+    fn sighash_ffi_accepts_null_empty_legacy_signature_pointer() {
+        let tx_bytes = valid_sighash_transaction();
+        let dangling = std::ptr::NonNull::<u8>::dangling().as_ptr();
+        let result = unsafe {
+            rust_bitcoin_sighash_compute(
+                tx_bytes.as_ptr(),
+                tx_bytes.len(),
+                dangling,
+                0,
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                1,
+                false,
+            )
+        };
+        let (status, data) = result.into_test_parts();
+        assert_eq!(status, ffi::TestBfStatus::Ok);
+        assert_eq!(data.len(), 64);
     }
 }
