@@ -197,7 +197,8 @@ ifneq ($(findstring -DLIBBITCOIN_SYSTEM,$(BASE_CXXFLAGS) $(CXXFLAGS)),)
 	MODULES += modules/libbitcoinsystem/module.a
 	BOOST_ROOT ?= /usr
 	LIBBITCOIN_CXXFLAGS := -I$(BOOST_ROOT)/include
-	LIBBITCOIN_LDLIBS   := -L$(BOOST_ROOT)/lib -lboost_program_options
+	BOOST_PO_STATIC := $(wildcard $(BOOST_ROOT)/lib/libboost_program_options.a)
+	LIBBITCOIN_LDLIBS   := $(if $(BOOST_PO_STATIC),$(BOOST_PO_STATIC),-L$(BOOST_ROOT)/lib -lboost_program_options)
 endif
 
 CXXFLAGS := $(BASE_CXXFLAGS) $(JAVA_CXXFLAGS) $(CXXFLAGS) $(PYTHON_LDFLAGS) $(LIBBITCOIN_CXXFLAGS)
