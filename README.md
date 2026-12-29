@@ -347,3 +347,7 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - Eclair: https://github.com/ACINQ/eclair/issues/3482
 - lightning-kmp: https://github.com/ACINQ/lightning-kmp/issues/936
 - btcd: https://github.com/btcsuite/btcd/issues/2730
+- libwally-core: https://github.com/ElementsProject/libwally-core/pull/586
+- libwally-core: https://github.com/ElementsProject/libwally-core/pull/587
+- libwally-core: https://github.com/ElementsProject/libwally-core/pull/588
+- libwally-core: https://github.com/ElementsProject/libwally-core/pull/589
