@@ -14,6 +14,9 @@
 use std::mem::ManuallyDrop;
 use std::os::raw::c_char;
 
+#[cfg(test)]
+use std::os::raw::c_void;
+
 const BF_OK: u8 = 0;
 const BF_SKIP: u8 = 1;
 const BF_FAIL: u8 = 2;
@@ -62,5 +65,47 @@ impl BfResult {
             data: bytes.as_mut_ptr().cast(),
             len: bytes.len(),
         }
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TestBfStatus {
+    Ok,
+    Skip,
+    Fail,
+}
+
+#[cfg(test)]
+impl BfResult {
+    /// Copies the result bytes and releases the buffer using the C ABI
+    /// ownership contract.
+    pub(crate) fn into_test_parts(self) -> (TestBfStatus, Vec<u8>) {
+        #[cfg(unix)]
+        unsafe extern "C" {
+            fn free(ptr: *mut c_void);
+        }
+
+        let bytes = if self.len == 0 {
+            assert!(self.data.is_null());
+            Vec::new()
+        } else {
+            assert!(!self.data.is_null());
+            unsafe { std::slice::from_raw_parts(self.data.cast::<u8>(), self.len).to_vec() }
+        };
+
+        #[cfg(unix)]
+        if !self.data.is_null() {
+            unsafe { free(self.data.cast()) };
+        }
+
+        let status = match self.status {
+            BF_OK => TestBfStatus::Ok,
+            BF_SKIP => TestBfStatus::Skip,
+            BF_FAIL => TestBfStatus::Fail,
+            other => panic!("invalid BfResult status {other}"),
+        };
+
+        (status, bytes)
     }
 }
