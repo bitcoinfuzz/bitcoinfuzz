@@ -351,3 +351,5 @@ LOG_OUTPUTS=1 FUZZ=address_parse ./bitcoinfuzz crash-xxxx
 - libwally-core: https://github.com/ElementsProject/libwally-core/pull/587
 - libwally-core: https://github.com/ElementsProject/libwally-core/pull/588
 - libwally-core: https://github.com/ElementsProject/libwally-core/pull/589
+- btcd: https://github.com/btcsuite/btcd/pull/2685
+- bitcoinj: https://github.com/bitcoinj/bitcoinj/issues/4442
