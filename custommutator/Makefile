@@ -107,7 +107,7 @@ test_bolt12_invoice: $(SECP256K1_LIB) utils/bech32.o tests/test_bolt12_invoice_m
 		$(SECP256K1_LIB)
 
 test_bolt11_crossover: utils/bech32.o mutators/customcrossover.o tests/test_bolt11_crossover_main.cpp mutators/bolt11.h
-	$(CXX) -Wall -Wextra -std=c++20 \
+	$(CXX) -Wall -Wextra -std=c++20 -fsanitize=address \
 		-I . -I ./utils -I ../ \
 		-o test_bolt11_crossover \
 		tests/test_bolt11_crossover_main.cpp \
