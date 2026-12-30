@@ -1,4 +1,5 @@
 from bfresult import BfResult, fail, ok
+from pycoin.contrib import bech32m
 from pycoin.symbols.btc import network as BTC
 from pycoin.symbols.xtn import network as XTN
 
@@ -77,3 +78,21 @@ def bip32_deserialize_extended_key(data: bytes) -> BfResult:
         f"chaincode={chaincode_hex};"
         f"key={key_hex}"
     )
+
+
+def bech32_segwit_roundtrip(data: bytes) -> BfResult:
+    # data is witver (1B), hrp_len (2B LE), hrp bytes, then witness program bytes.
+    witver = data[0]
+    hrp_len = int.from_bytes(data[1:3], "little")
+    try:
+        hrp = data[3 : 3 + hrp_len].decode("ascii")
+    except UnicodeDecodeError:
+        return fail("ENC:FAIL")
+    program = data[3 + hrp_len :]
+    address = bech32m.encode(hrp, witver, program)
+    if address is None:
+        return fail("ENC:FAIL")
+    decoded_ver, decoded_prog = bech32m.decode(hrp, address)
+    if decoded_prog is None:
+        return ok(f"ENC:{address}|DEC:FAIL")
+    return ok(f"ENC:{address}|DEC:v{decoded_ver}:{bytes(decoded_prog).hex()}")
