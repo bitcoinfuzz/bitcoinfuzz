@@ -722,7 +722,15 @@ func LndDecodeOnion(data *C.char, length C.int) C.bf_result {
 	}
 	priv, _ := btcec.PrivKeyFromBytes(buffer[:32])
 
-	r := bytes.NewReader(buffer[32:])
+	// A BOLT 4 onion packet is always 1366 bytes; trailing bytes must be
+	// ignored rather than passed to onion.Decode (which reads until EOF).
+	const maxOnionSize = 1366
+	packet := buffer[32:]
+	if len(packet) > maxOnionSize {
+		packet = packet[:maxOnionSize]
+	}
+
+	r := bytes.NewReader(packet)
 
 	var onion sphinx.OnionPacket
 	err := onion.Decode(r)
