@@ -695,7 +695,7 @@ services:
       tags:
         - bitcoinfuzz:bech32_convert_bits
       args:
-        CXXFLAGS: "-DBITCOIN_CORE -DBTCD -DELECTRUM"
+        CXXFLAGS: "-DBITCOIN_CORE -DBTCD -DELECTRUM -DPYCOIN"
         FUZZ: bech32_convert_bits
     env_file: .env
     environment:
