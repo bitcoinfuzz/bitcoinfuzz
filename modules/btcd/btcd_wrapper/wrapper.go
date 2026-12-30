@@ -657,15 +657,16 @@ func BTCDTaprootSighashCompute(txData C.ByteArray, prevoutsData C.ByteArray, num
 	}
 
 	txBytes := C.GoBytes(unsafe.Pointer(txData.data), C.int(txData.length))
-	tx, err := btcutil.NewTxFromReader(bytes.NewReader(txBytes))
-	if err != nil {
-		return bfSkip()
+	txReader := bytes.NewReader(txBytes)
+	tx, err := btcutil.NewTxFromReader(txReader)
+	if err != nil || txReader.Len() != 0 {
+		return bfFailWith("DECODE_ERR")
 	}
 	msgTx := tx.MsgTx()
 	nPrevouts := int(numPrevouts)
 	idx := int(inputIndex)
 	if len(msgTx.TxIn) == 0 || len(msgTx.TxIn) != nPrevouts || idx >= len(msgTx.TxIn) {
-		return bfSkip()
+		return bfFailWith("DECODE_ERR")
 	}
 
 	prevoutsBytes := C.GoBytes(unsafe.Pointer(prevoutsData.data), C.int(prevoutsData.length))
@@ -673,14 +674,14 @@ func BTCDTaprootSighashCompute(txData C.ByteArray, prevoutsData C.ByteArray, num
 	off := 0
 	for i := 0; i < nPrevouts; i++ {
 		if len(prevoutsBytes)-off < 12 {
-			return bfSkip()
+			return bfFailWith("DECODE_ERR")
 		}
 		amt := int64(binary.LittleEndian.Uint64(prevoutsBytes[off : off+8]))
 		off += 8
 		spkLen := int(binary.LittleEndian.Uint32(prevoutsBytes[off : off+4]))
 		off += 4
 		if spkLen < 0 || len(prevoutsBytes)-off < spkLen {
-			return bfSkip()
+			return bfFailWith("DECODE_ERR")
 		}
 		spk := make([]byte, spkLen)
 		copy(spk, prevoutsBytes[off:off+spkLen])
@@ -689,6 +690,9 @@ func BTCDTaprootSighashCompute(txData C.ByteArray, prevoutsData C.ByteArray, num
 			Value:    amt,
 			PkScript: spk,
 		}
+	}
+	if off != len(prevoutsBytes) {
+		return bfFailWith("DECODE_ERR")
 	}
 
 	fetcher := txscript.NewMultiPrevOutFetcher(prevOutsMap)

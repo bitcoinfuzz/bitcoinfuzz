@@ -571,13 +571,13 @@ std::optional<std::string> Bitcoin::taproot_sighash_compute(
   try {
     ds >> TX_WITH_WITNESS(mutable_tx);
   } catch (const std::ios_base::failure &) {
-    return Skip();
+    return Fail("DECODE_ERR");
   }
 
-  if (mutable_tx.vin.empty() ||
+  if (!ds.empty() || mutable_tx.vin.empty() ||
       mutable_tx.vin.size() != input.prevouts.size() ||
       input.input_index >= mutable_tx.vin.size()) {
-    return Skip();
+    return Fail("DECODE_ERR");
   }
 
   std::vector<CTxOut> spent_outputs;

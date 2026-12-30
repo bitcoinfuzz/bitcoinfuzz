@@ -215,6 +215,21 @@ pub unsafe extern "C" fn rust_bitcoin_script(data: *const u8, len: usize) -> BfR
     }
 }
 
+/// Returns true if `err`'s source chain contains an `E` satisfying `matches`.
+fn error_chain_has<E: std::error::Error + 'static>(
+    err: &(dyn std::error::Error + 'static),
+    matches: impl Fn(&E) -> bool,
+) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = current {
+        if e.downcast_ref::<E>().is_some_and(&matches) {
+            return true;
+        }
+        current = e.source();
+    }
+    false
+}
+
 /// Returns true if decoding `payload` as `T` fails with an `E` in the error
 /// source chain that satisfies `matches`.
 fn payload_fails_with<T, E>(payload: &[u8], matches: impl Fn(&E) -> bool) -> bool
@@ -223,18 +238,20 @@ where
     <T::Decoder as Decoder>::Error: std::error::Error + 'static,
     E: std::error::Error + 'static,
 {
-    let err = match decode_from_slice::<T>(payload) {
-        Ok(_) => return false,
-        Err(e) => e,
-    };
-    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(&err);
-    while let Some(e) = current {
-        if e.downcast_ref::<E>().is_some_and(&matches) {
-            return true;
-        }
-        current = e.source();
+    match decode_from_slice::<T>(payload) {
+        Ok(_) => false,
+        Err(e) => error_chain_has::<E>(&e, matches),
     }
-    false
+}
+
+/// Returns true if decoding a `bitcoin::Transaction` failed solely because an
+/// output amount is outside `0..=MAX_MONEY` or the sum of outputs exceeds
+/// `MAX_MONEY`.
+fn is_out_of_range_amount_decode_error(err: &(dyn std::error::Error + 'static)) -> bool {
+    error_chain_has::<OutOfRangeError>(err, |_| true)
+        || error_chain_has::<TransactionDecoderError>(err, |e| {
+            e.to_string().starts_with("sum of output values ")
+        })
 }
 
 /// `TransactionDecoderError` messages for the context-free validity rules that
@@ -950,16 +967,17 @@ pub unsafe extern "C" fn rust_bitcoin_taproot_sighash_compute(
     };
 
     let tx_slice = bytes_from_raw(tx_data, tx_len);
-    let mut cursor = tx_slice;
-    // rust-bitcoin's Amount is statically bounded to 0..=MAX_MONEY, so tx
-    // outputs or prevouts outside that range cannot be represented and skip.
-    let tx: bitcoin::Transaction = match decode_from_slice_unbounded(&mut cursor) {
+    // rust-bitcoin's Amount is statically bounded to 0..=MAX_MONEY and
+    // TransactionDecoder rejects output sums > MAX_MONEY. Only skip on those
+    // known out-of-range amount errors; report any other decode failure.
+    let tx: bitcoin::Transaction = match decode_from_slice(tx_slice) {
         Ok(tx) => tx,
-        Err(_) => return BfResult::skip(),
+        Err(e) if is_out_of_range_amount_decode_error(&e) => return BfResult::skip(),
+        Err(_) => return BfResult::fail_with("DECODE_ERR"),
     };
     let idx = input_index as usize;
     if tx.inputs.is_empty() || tx.inputs.len() != num_prevouts || idx >= tx.inputs.len() {
-        return BfResult::skip();
+        return BfResult::fail_with("DECODE_ERR");
     }
 
     let prevouts_slice = bytes_from_raw(prevouts_data, prevouts_len);
@@ -967,7 +985,7 @@ pub unsafe extern "C" fn rust_bitcoin_taproot_sighash_compute(
     let mut off = 0usize;
     for _ in 0..num_prevouts {
         if prevouts_slice.len().saturating_sub(off) < 12 {
-            return BfResult::skip();
+            return BfResult::fail_with("DECODE_ERR");
         }
         let amt_raw = i64::from_le_bytes(prevouts_slice[off..off + 8].try_into().unwrap());
         off += 8;
@@ -981,7 +999,7 @@ pub unsafe extern "C" fn rust_bitcoin_taproot_sighash_compute(
         let spk_len = u32::from_le_bytes(prevouts_slice[off..off + 4].try_into().unwrap()) as usize;
         off += 4;
         if prevouts_slice.len().saturating_sub(off) < spk_len {
-            return BfResult::skip();
+            return BfResult::fail_with("DECODE_ERR");
         }
         let spk = ScriptPubKeyBuf::from_bytes(prevouts_slice[off..off + spk_len].to_vec());
         off += spk_len;
@@ -989,6 +1007,9 @@ pub unsafe extern "C" fn rust_bitcoin_taproot_sighash_compute(
             amount,
             script_pubkey: spk,
         });
+    }
+    if off != prevouts_slice.len() {
+        return BfResult::fail_with("DECODE_ERR");
     }
 
     let sighash_type = match bitcoin::sighash::TapSighashType::from_consensus_u8(sighash_type) {
