@@ -285,9 +285,9 @@ func BTCDAddrv2(addrv2Data C.ByteArray) C.bf_result {
 	m := &wire.MsgAddrV2{}
 	err := m.BtcDecode(r, 0, wire.WitnessEncoding)
 	if err != nil {
-		// BTCD parses TorV2, so it may return an error for an invalid address size
-		// of a TorV2, which other implementations would not throw.
-		if err == wire.ErrInvalidAddressSize {
+		// btcd rejects a wrong-sized TorV2 entry, which Bitcoin Core and rust-bitcoin
+		// ignore as BIP155 says. See hasMalformedTorV2 for the TODO.
+		if errors.Is(err, wire.ErrInvalidAddressSize) && hasMalformedTorV2(data) {
 			return bfSkip()
 		}
 		return bfFailWith("[]")
