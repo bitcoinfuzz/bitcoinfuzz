@@ -1,0 +1,1 @@
+git+https://github.com/ekzyis/shrincs-bip.git@0916d93f336e64b90cc1cdb677086901b8fcfca7

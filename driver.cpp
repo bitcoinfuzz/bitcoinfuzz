@@ -1567,6 +1567,112 @@ void Driver::Bech32ConvertBitsTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+void Driver::ShrincsSignTarget(std::span<const uint8_t> buffer) const {
+  FuzzedDataProvider provider(buffer.data(), buffer.size());
+  constexpr uint8_t SHAPE_UNBALANCED = 0;
+  constexpr uint8_t SHAPE_BALANCED = 1;
+  // Keygen of a balanced tree of depth d costs 2^d WOTS+C key generations,
+  // which the Python reference cannot afford for large d.
+  constexpr uint8_t MAX_BALANCED_DEPTH = 8;
+  // Deeper balanced trees are invalid and rejected before any hashing.
+  constexpr uint8_t MAX_VALID_BALANCED_DEPTH = 64;
+
+  ShrincsSignInput input;
+  const std::vector<uint8_t> seed{
+      ConsumeFixedLengthByteVector(provider, input.seed.size())};
+  std::copy(seed.begin(), seed.end(), input.seed.begin());
+
+  // A raw shape byte names a supported shape 2 times in 256, so pick one of
+  // the two most of the time and keep any other byte reachable.
+  const uint8_t shape_choice{provider.ConsumeIntegralInRange<uint8_t>(0, 7)};
+  const uint8_t shape{shape_choice < 4   ? SHAPE_UNBALANCED
+                      : shape_choice < 7 ? SHAPE_BALANCED
+                                         : provider.ConsumeIntegral<uint8_t>()};
+  uint8_t depth;
+  if (shape != SHAPE_BALANCED) {
+    depth = provider.ConsumeIntegral<uint8_t>();
+  } else {
+    depth = provider.ConsumeIntegralInRange<uint8_t>(0, MAX_BALANCED_DEPTH + 1);
+    if (depth > MAX_BALANCED_DEPTH)
+      depth = provider.ConsumeIntegralInRange<uint8_t>(
+          MAX_VALID_BALANCED_DEPTH + 1, UINT8_MAX);
+  }
+  input.sf_structure = {shape, depth};
+
+  // A raw 64-bit counter is almost always past the last leaf, which falls back
+  // to stateless signing. Mostly draw it from the leaves and the first counter
+  // past them, so the stateful paths and that boundary are exercised. An
+  // exhausted input reads 0 and signs with the first leaf rather than
+  // statelessly, which costs the Python reference several times more.
+  const uint64_t leaves{shape != SHAPE_BALANCED       ? uint64_t{depth} + 1
+                        : depth <= MAX_BALANCED_DEPTH ? uint64_t{1} << depth
+                                                      : UINT64_MAX};
+  switch (provider.ConsumeIntegralInRange<uint8_t>(0, 7)) {
+  case 6:
+    break;
+  case 7:
+    input.state_ctr = provider.ConsumeIntegral<uint64_t>();
+    break;
+  default:
+    input.state_ctr = provider.ConsumeIntegralInRange<uint64_t>(0, leaves);
+  }
+  if (provider.ConsumeBool()) {
+    const std::vector<uint8_t> rand{ConsumeFixedLengthByteVector(provider, 16)};
+    std::array<uint8_t, 16> opt_rand{};
+    std::copy(rand.begin(), rand.end(), opt_rand.begin());
+    input.opt_rand = opt_rand;
+  }
+  input.ctx = ConsumeFixedLengthByteVector(
+      provider, provider.ConsumeIntegralInRange<size_t>(0, 256));
+  input.message = provider.ConsumeRemainingBytes<uint8_t>();
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+
+  for (auto &module : modules) {
+    std::optional<std::string> res{module.second->shrincs_sign(input)};
+    if (!res.has_value())
+      continue;
+
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "SHRINCS sign Target failed");
+  }
+}
+
+void Driver::ShrincsVerifyTarget(std::span<const uint8_t> buffer) const {
+  // pubkey[48] || ctx_len[2, BE] || message_len[2, BE] || ctx || message ||
+  // signature, the layout custommutator/mutators/shrincs_signature.h writes.
+  constexpr size_t PUBKEY_SIZE = 48;
+  constexpr size_t HEADER_SIZE = PUBKEY_SIZE + 4;
+  if (buffer.size() < HEADER_SIZE)
+    return;
+  const size_t ctx_len{size_t{buffer[PUBKEY_SIZE]} << 8 |
+                       buffer[PUBKEY_SIZE + 1]};
+  const size_t message_len{size_t{buffer[PUBKEY_SIZE + 2]} << 8 |
+                           buffer[PUBKEY_SIZE + 3]};
+  if (buffer.size() < HEADER_SIZE + ctx_len + message_len)
+    return;
+  const std::span<const uint8_t> pubkey{buffer.first(PUBKEY_SIZE)};
+  const std::span<const uint8_t> ctx{buffer.subspan(HEADER_SIZE, ctx_len)};
+  const std::span<const uint8_t> message{
+      buffer.subspan(HEADER_SIZE + ctx_len, message_len)};
+  const std::span<const uint8_t> signature{
+      buffer.subspan(HEADER_SIZE + ctx_len + message_len)};
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+
+  for (auto &module : modules) {
+    std::optional<std::string> res{
+        module.second->shrincs_verify(pubkey, message, ctx, signature)};
+    if (!res.has_value())
+      continue;
+
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "SHRINCS verify Target failed");
+  }
+}
+
 void Driver::Bech32RoundtripTarget(std::span<const uint8_t> buffer) const {
   FuzzedDataProvider provider(buffer.data(), buffer.size());
 
@@ -1747,6 +1853,10 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->Bech32RoundtripTarget(buffer);
   } else if (target == "bech32_convert_bits") {
     this->Bech32ConvertBitsTarget(buffer);
+  } else if (target == "shrincs_sign") {
+    this->ShrincsSignTarget(buffer);
+  } else if (target == "shrincs_verify") {
+    this->ShrincsVerifyTarget(buffer);
   } else {
     std::cout << "Unknown target: " << target << std::endl;
     std::abort();
