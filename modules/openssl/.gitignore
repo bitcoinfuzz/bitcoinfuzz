@@ -1,0 +1,6 @@
+/source/
+/build/
+/openssl-*.tar.gz
+/openssl-*.tar.gz.tmp
+/module.o
+/module.a

@@ -1,0 +1,5 @@
+/p521-exp/
+/build/
+/.source-*
+/module.o
+/module.a

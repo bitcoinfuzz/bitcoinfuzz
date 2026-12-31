@@ -72,7 +72,9 @@ def should_build_sequentially(flag: str) -> bool:
     )
 
 def get_flags(cxxflags: str):
-    return re.findall(r"-D([A-Z0-9_]+)", cxxflags)
+    # This header-only mutator uses the P521 module's archive and no secp256k1.
+    return [flag for flag in re.findall(r"-D([A-Z0-9_]+)", cxxflags)
+            if flag != "CUSTOM_MUTATOR_P521_SIGNATURE"]
 
 # Maps module flags to required git submodule paths defined in .gitmodules.
 SUBMODULES_BY_FLAG = {
