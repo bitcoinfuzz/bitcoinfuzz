@@ -14,6 +14,7 @@ extern "C" {
 
 #include "module.h"
 #include <algorithm>
+#include <array>
 #include <assert.h>
 #include <bitcoinfuzz/result.h>
 #include <iomanip>
@@ -656,6 +657,57 @@ std::optional<std::string> LibwallyCore::bip32_deserialize_extended_key(
              << static_cast<int>(key.pub_key[i]);
   }
   return Ok(result.str());
+}
+
+std::optional<std::string>
+LibwallyCore::bip32_derive_from_path(std::span<const uint8_t> buffer) const {
+  if (!buffer.empty()) {
+    // Bitcoin Core accepts a trailing '/' (rust-bitcoin and NBitcoin skip it),
+    // while libwally-core rejects it.
+    if (buffer.back() == '/') {
+      return Skip();
+    }
+    // Without BIP32_FLAG_STR_BARE, libwally-core accepts a leading '/'
+    // (NBitcoin skips it), while Bitcoin Core and rust-bitcoin reject it.
+    if (buffer.front() == '/') {
+      return Skip();
+    }
+  }
+
+  constexpr std::array<uint8_t, 32> SEED_RAW{
+      0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
+      0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+      0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20};
+
+  struct ext_key *master_key = nullptr;
+  if (bip32_key_from_seed_alloc(SEED_RAW.data(), SEED_RAW.size(),
+                                BIP32_VER_MAIN_PRIVATE, 0,
+                                &master_key) != WALLY_OK ||
+      master_key == nullptr) {
+    return Fail("INVALID");
+  }
+
+  struct ext_key *derived_key = nullptr;
+  int res = bip32_key_from_parent_path_str_n_alloc(
+      master_key, reinterpret_cast<const char *>(buffer.data()), buffer.size(),
+      0, BIP32_FLAG_KEY_PRIVATE, &derived_key);
+  bip32_key_free(master_key);
+
+  if (res != WALLY_OK || derived_key == nullptr) {
+    return Fail("INVALID");
+  }
+
+  char *base58 = nullptr;
+  res = bip32_key_to_base58(derived_key, 0, &base58);
+  bip32_key_free(derived_key);
+
+  if (res != WALLY_OK || base58 == nullptr) {
+    return Fail("INVALID");
+  }
+
+  std::string result(base58);
+  wally_free_string(base58);
+  return Ok(result);
 }
 
 std::optional<std::string>
