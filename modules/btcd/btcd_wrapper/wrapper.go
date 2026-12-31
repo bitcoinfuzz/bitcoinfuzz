@@ -816,6 +816,12 @@ func BTCDAddress(data C.ByteArray) C.bf_result {
 	case *btcdaddress.AddressScriptHash:
 		prefix = "SH:"
 	case *btcdaddress.AddressWitnessPubKeyHash:
+		// btcd decodes a witness v1 address with a 20-byte program as P2WPKH,
+		// which is a different address. The others report it as v1 or reject it.
+		// TODO: remove once https://github.com/btcsuite/btcd/pull/2685 is merged.
+		if strings.HasPrefix(strings.ToLower(addrStr), "bc1p") {
+			return bfSkip()
+		}
 		prefix = "WPKH:"
 	case *btcdaddress.AddressWitnessScriptHash:
 		prefix = "WSH:"

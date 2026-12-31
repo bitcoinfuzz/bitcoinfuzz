@@ -1,12 +1,19 @@
 package bitcoinj
 
 import bitcoinfuzz.BfResult
+import org.bitcoinj.base.AddressParser
 import org.bitcoinj.base.BitcoinNetwork
+import org.bitcoinj.base.ScriptType
+import org.bitcoinj.base.SegwitAddress
+import org.bitcoinj.base.exceptions.AddressFormatException
 import org.bitcoinj.crypto.DeterministicKey
 import org.bitcoinj.crypto.HDKeyDerivation
 import java.math.BigInteger
 
 object Wrapper {
+    private const val EMPTY_PAYLOAD_ADDRESS = "3QJmnh"
+    private val addressParser = AddressParser.getDefault(BitcoinNetwork.MAINNET)
+
     /**
      * Takes raw entropy bytes and returns the serialized master private key (Base58). Seeds bitcoinj
      * refuses as too short are skipped.
@@ -109,6 +116,39 @@ object Wrapper {
                 keyHex,
             )
         return BfResult.ok(result)
+    }
+
+    @JvmStatic
+    fun parseAddress(bytes: ByteArray): BfResult {
+        val address =
+            try {
+                val text = bytes.decodeToString(throwOnInvalidSequence = true)
+                // Base58Check of an empty payload: not an address, but bitcoinj throws
+                // ArrayIndexOutOfBoundsException instead of rejecting it.
+                // TODO: remove once https://github.com/bitcoinj/bitcoinj/issues/4442 is fixed.
+                if (text == EMPTY_PAYLOAD_ADDRESS) return BfResult.skip()
+                addressParser.parseAddress(text)
+            } catch (e: CharacterCodingException) {
+                return BfResult.fail("INVALID")
+            } catch (e: AddressFormatException) {
+                return BfResult.fail("INVALID")
+            }
+        // bitcoinj accepts witness versions 2..16 but has no ScriptType for them; report the
+        // decoded program with the same tag as the other modules (see driver.cpp).
+        if (address is SegwitAddress && address.witnessVersion > 1) {
+            val program = address.witnessProgram.joinToString(separator = "") { "%02x".format(it) }
+            return BfResult.ok("WITNESS_UNKNOWN:v${address.witnessVersion}:$program")
+        }
+        val prefix =
+            when (val type = address.outputScriptType) {
+                ScriptType.P2PKH -> "PKH:"
+                ScriptType.P2SH -> "SH:"
+                ScriptType.P2WPKH -> "WPKH:"
+                ScriptType.P2WSH -> "WSH:"
+                ScriptType.P2TR -> "TR:"
+                else -> error("unexpected script type $type")
+            }
+        return BfResult.ok("$prefix$address")
     }
 
     private fun extractChildNumberFromBase58(base58: String): Int? {
