@@ -44,9 +44,9 @@ def bip32_deserialize_extended_key(data: bytes) -> BfResult:
     try:
         hd = BIP32HD(ecc=Bitcoin.ECC, public_key_type=PUBLIC_KEY_TYPES.COMPRESSED)
         if is_private:
-            hd.from_xprivate_key(xprivate_key=text, encoded=True, strict=True)
+            hd.from_xprivate_key(xprivate_key=text, encoded=True, strict=False)
         else:
-            hd.from_xpublic_key(xpublic_key=text, encoded=True, strict=True)
+            hd.from_xpublic_key(xpublic_key=text, encoded=True, strict=False)
     except Exception:
         return fail("INVALID")
 
