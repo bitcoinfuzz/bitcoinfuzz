@@ -215,6 +215,21 @@ pub unsafe extern "C" fn rust_bitcoin_script(data: *const u8, len: usize) -> BfR
     }
 }
 
+/// Returns true if `err`'s source chain contains an `E` satisfying `matches`.
+fn error_chain_has<E: std::error::Error + 'static>(
+    err: &(dyn std::error::Error + 'static),
+    matches: impl Fn(&E) -> bool,
+) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = current {
+        if e.downcast_ref::<E>().is_some_and(&matches) {
+            return true;
+        }
+        current = e.source();
+    }
+    false
+}
+
 /// Returns true if decoding `payload` as `T` fails with an `E` in the error
 /// source chain that satisfies `matches`.
 fn payload_fails_with<T, E>(payload: &[u8], matches: impl Fn(&E) -> bool) -> bool
@@ -223,18 +238,20 @@ where
     <T::Decoder as Decoder>::Error: std::error::Error + 'static,
     E: std::error::Error + 'static,
 {
-    let err = match decode_from_slice::<T>(payload) {
-        Ok(_) => return false,
-        Err(e) => e,
-    };
-    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(&err);
-    while let Some(e) = current {
-        if e.downcast_ref::<E>().is_some_and(&matches) {
-            return true;
-        }
-        current = e.source();
+    match decode_from_slice::<T>(payload) {
+        Ok(_) => false,
+        Err(e) => error_chain_has::<E>(&e, matches),
     }
-    false
+}
+
+/// Returns true if decoding a `bitcoin::Transaction` failed solely because an
+/// output amount is outside `0..=MAX_MONEY` or the sum of outputs exceeds
+/// `MAX_MONEY`.
+fn is_out_of_range_amount_decode_error(err: &(dyn std::error::Error + 'static)) -> bool {
+    error_chain_has::<OutOfRangeError>(err, |_| true)
+        || error_chain_has::<TransactionDecoderError>(err, |e| {
+            e.to_string().starts_with("sum of output values ")
+        })
 }
 
 /// `TransactionDecoderError` messages for the context-free validity rules that
@@ -916,6 +933,134 @@ pub unsafe extern "C" fn rust_bitcoin_sighash_compute(
     // Display order is the reverse of the internal byte order.
     let reversed: Vec<u8> = digest.iter().rev().copied().collect();
     BfResult::ok(hex_encode(&reversed))
+}
+
+/// Computes the BIP-341 / BIP-342 Taproot signature hash (key-path or
+/// Tapscript script-path) for an input. Returns the 32-byte digest in raw
+/// SHA256 (Schnorr message) byte order as lowercase hex, or `ERR` on
+/// consensus rejection (invalid sighash type or `SIGHASH_SINGLE` with a
+/// missing output).
+#[no_mangle]
+pub unsafe extern "C" fn rust_bitcoin_taproot_sighash_compute(
+    tx_data: *const u8,
+    tx_len: usize,
+    prevouts_data: *const u8,
+    prevouts_len: usize,
+    num_prevouts: usize,
+    input_index: u32,
+    sighash_type: u8,
+    is_script_path: bool,
+    has_annex: bool,
+    annex_data: *const u8,
+    annex_len: usize,
+    leaf_version: u8,
+    leaf_script_data: *const u8,
+    leaf_script_len: usize,
+    codesep_pos: u32,
+) -> BfResult {
+    let bytes_from_raw = |ptr: *const u8, len: usize| -> &[u8] {
+        if len == 0 || ptr.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(ptr, len)
+        }
+    };
+
+    let tx_slice = bytes_from_raw(tx_data, tx_len);
+    // rust-bitcoin's Amount is statically bounded to 0..=MAX_MONEY and
+    // TransactionDecoder rejects output sums > MAX_MONEY. Only skip on those
+    // known out-of-range amount errors; report any other decode failure.
+    let tx: bitcoin::Transaction = match decode_from_slice(tx_slice) {
+        Ok(tx) => tx,
+        Err(e) if is_out_of_range_amount_decode_error(&e) => return BfResult::skip(),
+        Err(_) => return BfResult::fail_with("DECODE_ERR"),
+    };
+    let idx = input_index as usize;
+    if tx.inputs.is_empty() || tx.inputs.len() != num_prevouts || idx >= tx.inputs.len() {
+        return BfResult::fail_with("DECODE_ERR");
+    }
+
+    let prevouts_slice = bytes_from_raw(prevouts_data, prevouts_len);
+    let mut prevouts = Vec::with_capacity(num_prevouts);
+    let mut off = 0usize;
+    for _ in 0..num_prevouts {
+        if prevouts_slice.len().saturating_sub(off) < 12 {
+            return BfResult::fail_with("DECODE_ERR");
+        }
+        let amt_raw = i64::from_le_bytes(prevouts_slice[off..off + 8].try_into().unwrap());
+        off += 8;
+        if amt_raw < 0 {
+            return BfResult::skip();
+        }
+        let amount = match bitcoin::Amount::from_sat(amt_raw as u64) {
+            Ok(a) => a,
+            Err(_) => return BfResult::skip(),
+        };
+        let spk_len = u32::from_le_bytes(prevouts_slice[off..off + 4].try_into().unwrap()) as usize;
+        off += 4;
+        if prevouts_slice.len().saturating_sub(off) < spk_len {
+            return BfResult::fail_with("DECODE_ERR");
+        }
+        let spk = ScriptPubKeyBuf::from_bytes(prevouts_slice[off..off + spk_len].to_vec());
+        off += spk_len;
+        prevouts.push(bitcoin::TxOut {
+            amount,
+            script_pubkey: spk,
+        });
+    }
+    if off != prevouts_slice.len() {
+        return BfResult::fail_with("DECODE_ERR");
+    }
+
+    let sighash_type = match bitcoin::sighash::TapSighashType::from_consensus_u8(sighash_type) {
+        Ok(t) => t,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+
+    let annex = if has_annex {
+        let annex_slice = bytes_from_raw(annex_data, annex_len);
+        match bitcoin::sighash::Annex::new(annex_slice) {
+            Ok(a) => Some(a),
+            Err(_) => return BfResult::fail_with("ERR"),
+        }
+    } else {
+        None
+    };
+
+    let prevouts_ref = bitcoin::sighash::Prevouts::All(&prevouts);
+    let mut cache = bitcoin::sighash::SighashCache::new(&tx);
+    let digest = if is_script_path {
+        let leaf_ver = match bitcoin::taproot::LeafVersion::from_consensus(leaf_version) {
+            Ok(v) => v,
+            Err(_) => return BfResult::fail_with("ERR"),
+        };
+        let leaf_script_slice = bytes_from_raw(leaf_script_data, leaf_script_len);
+        let tap_script = bitcoin::TapScript::from_bytes(leaf_script_slice);
+        let leaf_hash = bitcoin::sighash::ScriptPath::new(tap_script, leaf_ver).leaf_hash();
+        let codesep = if codesep_pos == 0xffffffff {
+            None
+        } else {
+            Some(codesep_pos)
+        };
+        match cache.taproot_script_spend_signature_hash(
+            idx,
+            &prevouts_ref,
+            leaf_hash,
+            sighash_type,
+            annex,
+            codesep,
+        ) {
+            Ok(h) => h.to_byte_array(),
+            Err(_) => return BfResult::fail_with("ERR"),
+        }
+    } else {
+        match cache.taproot_key_spend_signature_hash(idx, &prevouts_ref, sighash_type, annex) {
+            Ok(h) => h.to_byte_array(),
+            Err(_) => return BfResult::fail_with("ERR"),
+        }
+    };
+
+    BfResult::ok(hex_encode(&digest))
 }
 
 #[no_mangle]

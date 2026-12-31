@@ -104,5 +104,30 @@ Rustbitcoin::sighash_compute(const SighashComputeInput &input) const {
       input.amount, input.sighash_type, input.is_segwit_v0));
 }
 
+std::optional<std::string> Rustbitcoin::taproot_sighash_compute(
+    const TaprootSighashComputeInput &input) const {
+  std::vector<uint8_t> flat_prevouts;
+  for (const auto &prevout : input.prevouts) {
+    const uint64_t amt = static_cast<uint64_t>(prevout.amount);
+    for (int shift = 0; shift < 64; shift += 8) {
+      flat_prevouts.push_back(static_cast<uint8_t>((amt >> shift) & 0xff));
+    }
+    const uint32_t spk_len =
+        static_cast<uint32_t>(prevout.script_pubkey.size());
+    for (int shift = 0; shift < 32; shift += 8) {
+      flat_prevouts.push_back(static_cast<uint8_t>((spk_len >> shift) & 0xff));
+    }
+    flat_prevouts.insert(flat_prevouts.end(), prevout.script_pubkey.begin(),
+                         prevout.script_pubkey.end());
+  }
+
+  return TakeResult(rust_bitcoin_taproot_sighash_compute(
+      input.tx_bytes.data(), input.tx_bytes.size(), flat_prevouts.data(),
+      flat_prevouts.size(), input.prevouts.size(), input.input_index,
+      input.sighash_type, input.is_script_path, input.has_annex,
+      input.annex.data(), input.annex.size(), input.leaf_version,
+      input.leaf_script.data(), input.leaf_script.size(), input.codesep_pos));
+}
+
 } // namespace module
 } // namespace bitcoinfuzz

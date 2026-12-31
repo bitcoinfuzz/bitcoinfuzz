@@ -101,6 +101,7 @@ extern bf_result BTCDAddrv2(ByteArray addrv2Data);
 extern bf_result BTCDDesBlock(ByteArray scriptData);
 extern bf_result BTCDMerkleRootCompute(ByteArray data);
 extern bf_result BTCDSighashCompute(ByteArray txData, ByteArray scriptData, ByteArray sigData, uint32_t inputIndex, uint32_t nCodesep, uint64_t amount, uint32_t sighashType, int isV0);
+extern bf_result BTCDTaprootSighashCompute(ByteArray txData, ByteArray prevoutsData, uint32_t numPrevouts, uint32_t inputIndex, uint8_t sighashType, int isScriptPath, int hasAnnex, ByteArray annexData, uint8_t leafVersion, ByteArray leafScriptData, uint32_t codesepPos);
 extern bf_result BTCDTransactionEval(ByteArray data);
 extern bf_result BTCDParsePSBT(ByteArray data);
 extern bf_result BTCDAddress(ByteArray data);

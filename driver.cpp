@@ -1069,6 +1069,199 @@ void Driver::SighashComputeTarget(std::span<const uint8_t> buffer) const {
   }
 }
 
+namespace {
+void AppendLE32(std::vector<uint8_t> &out, uint32_t v) {
+  out.push_back(static_cast<uint8_t>(v & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 8) & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 16) & 0xff));
+  out.push_back(static_cast<uint8_t>((v >> 24) & 0xff));
+}
+
+void AppendLE64(std::vector<uint8_t> &out, uint64_t v) {
+  for (int shift = 0; shift < 64; shift += 8) {
+    out.push_back(static_cast<uint8_t>((v >> shift) & 0xff));
+  }
+}
+
+void AppendCompactSize(std::vector<uint8_t> &out, size_t n) {
+  if (n < 0xfd) {
+    out.push_back(static_cast<uint8_t>(n));
+  } else if (n <= 0xffff) {
+    out.push_back(0xfd);
+    out.push_back(static_cast<uint8_t>(n & 0xff));
+    out.push_back(static_cast<uint8_t>((n >> 8) & 0xff));
+  } else {
+    out.push_back(0xfe);
+    AppendLE32(out, static_cast<uint32_t>(n));
+  }
+}
+
+void AppendVarBytes(std::vector<uint8_t> &out, std::span<const uint8_t> bytes) {
+  AppendCompactSize(out, bytes.size());
+  out.insert(out.end(), bytes.begin(), bytes.end());
+}
+} // namespace
+
+void Driver::TaprootSighashComputeTarget(
+    std::span<const uint8_t> buffer) const {
+  FuzzedDataProvider provider(buffer.data(), buffer.size());
+
+  static constexpr int64_t MAX_MONEY = 21000000LL * 100000000LL;
+  static constexpr uint8_t VALID_TAP_SIGHASH_TYPES[] = {
+      0x00, 0x01, 0x02, 0x03, 0x81, 0x82, 0x83,
+  };
+
+  TaprootSighashComputeInput input;
+  const int32_t version = provider.ConsumeIntegral<int32_t>();
+  const uint32_t locktime = provider.ConsumeIntegral<uint32_t>();
+  const size_t num_inputs = provider.ConsumeIntegralInRange<size_t>(1, 8);
+  const size_t num_outputs = provider.ConsumeIntegralInRange<size_t>(1, 8);
+  const bool has_witness = provider.ConsumeBool();
+
+  input.input_index = provider.ConsumeIntegralInRange<uint32_t>(
+      0, static_cast<uint32_t>(num_inputs - 1));
+  input.is_script_path = provider.ConsumeBool();
+  input.has_annex = provider.ConsumeBool();
+
+  // Bias toward the 7 consensus-valid BIP-341 sighash types while still
+  // periodically feeding arbitrary raw bytes (including 0x80) to verify
+  // rejection consistency across implementations.
+  if (provider.ConsumeIntegralInRange<uint8_t>(0, 7) != 7) {
+    input.sighash_type =
+        VALID_TAP_SIGHASH_TYPES[provider.ConsumeIntegralInRange<size_t>(0, 6)];
+  } else {
+    input.sighash_type = provider.ConsumeIntegral<uint8_t>();
+  }
+
+  // Keep most transactions within [0, MAX_MONEY] so bounded-Amount libraries
+  // (rust-bitcoin) participate alongside unbounded ones, while occasionally
+  // probing arbitrary 64-bit values.
+  const bool allow_out_of_range_amounts =
+      provider.ConsumeIntegralInRange<uint8_t>(0, 15) == 15;
+  auto consume_amount = [&]() -> int64_t {
+    if (allow_out_of_range_amounts) {
+      return provider.ConsumeIntegral<int64_t>();
+    }
+    return provider.ConsumeIntegralInRange<int64_t>(0, MAX_MONEY);
+  };
+
+  if (input.is_script_path) {
+    // Bias toward BIP-342 Tapscript (0xc0), occasionally testing other valid
+    // BIP-341 even leaf versions (excluding 0x50, the annex tag).
+    if (provider.ConsumeIntegralInRange<uint8_t>(0, 7) != 7) {
+      input.leaf_version = 0xc0;
+    } else {
+      const uint8_t v =
+          static_cast<uint8_t>(provider.ConsumeIntegral<uint8_t>() & 0xfe);
+      input.leaf_version = (v == 0x50) ? 0xc0 : v;
+    }
+    input.codesep_pos = provider.ConsumeBool()
+                            ? 0xffffffffu
+                            : provider.ConsumeIntegral<uint32_t>();
+    input.leaf_script = provider.ConsumeBytes<uint8_t>(
+        provider.ConsumeIntegralInRange<size_t>(0, 520));
+  }
+
+  if (input.has_annex) {
+    const std::vector<uint8_t> annex_body = provider.ConsumeBytes<uint8_t>(
+        provider.ConsumeIntegralInRange<size_t>(0, 300));
+    input.annex.reserve(1 + annex_body.size());
+    input.annex.push_back(0x50);
+    input.annex.insert(input.annex.end(), annex_body.begin(), annex_body.end());
+  }
+
+  // Serialize a consensus-valid transaction so every iteration reaches the
+  // sighash computation instead of failing wire deserialization up front.
+  AppendLE32(input.tx_bytes, static_cast<uint32_t>(version));
+  if (has_witness) {
+    input.tx_bytes.push_back(0x00);
+    input.tx_bytes.push_back(0x01);
+  }
+  AppendCompactSize(input.tx_bytes, num_inputs);
+
+  input.prevouts.reserve(num_inputs);
+  for (size_t i = 0; i < num_inputs; ++i) {
+    std::vector<uint8_t> txid = provider.ConsumeBytes<uint8_t>(32);
+    txid.resize(32, 0);
+    // Guarantee pairwise distinct, non-coinbase outpoints so map-keyed
+    // PrevOutputFetcher APIs (btcd) bind every input unambiguously.
+    txid[0] = static_cast<uint8_t>(i + 1);
+    input.tx_bytes.insert(input.tx_bytes.end(), txid.begin(), txid.end());
+    AppendLE32(input.tx_bytes, provider.ConsumeIntegral<uint32_t>());
+
+    const std::vector<uint8_t> script_sig = provider.ConsumeBytes<uint8_t>(
+        provider.ConsumeIntegralInRange<size_t>(0, 64));
+    AppendVarBytes(input.tx_bytes, script_sig);
+    AppendLE32(input.tx_bytes, provider.ConsumeIntegral<uint32_t>());
+
+    TaprootPrevout prevout;
+    prevout.amount = consume_amount();
+    if (i == input.input_index) {
+      // BIP-341 requires the spent input to be a 34-byte witness v1 P2TR
+      // output (OP_1 OP_PUSHBYTES_32 <32-byte x-only key>).
+      std::vector<uint8_t> xonly = provider.ConsumeBytes<uint8_t>(32);
+      xonly.resize(32, 0);
+      prevout.script_pubkey.reserve(34);
+      prevout.script_pubkey.push_back(0x51);
+      prevout.script_pubkey.push_back(0x20);
+      prevout.script_pubkey.insert(prevout.script_pubkey.end(), xonly.begin(),
+                                   xonly.end());
+    } else {
+      prevout.script_pubkey = provider.ConsumeBytes<uint8_t>(
+          provider.ConsumeIntegralInRange<size_t>(0, 300));
+    }
+    input.prevouts.push_back(std::move(prevout));
+  }
+
+  AppendCompactSize(input.tx_bytes, num_outputs);
+  int64_t remaining_out_budget = MAX_MONEY;
+  for (size_t i = 0; i < num_outputs; ++i) {
+    int64_t out_amount = 0;
+    if (allow_out_of_range_amounts) {
+      out_amount = provider.ConsumeIntegral<int64_t>();
+    } else {
+      out_amount =
+          provider.ConsumeIntegralInRange<int64_t>(0, remaining_out_budget);
+      remaining_out_budget -= out_amount;
+    }
+    AppendLE64(input.tx_bytes, static_cast<uint64_t>(out_amount));
+    const std::vector<uint8_t> spk = provider.ConsumeBytes<uint8_t>(
+        provider.ConsumeIntegralInRange<size_t>(0, 300));
+    AppendVarBytes(input.tx_bytes, spk);
+  }
+
+  if (has_witness) {
+    // BIP-144 requires at least one non-empty witness stack when marker/flag
+    // is present.
+    for (size_t i = 0; i < num_inputs; ++i) {
+      const size_t min_items = (i == 0) ? 1 : 0;
+      const size_t num_items =
+          provider.ConsumeIntegralInRange<size_t>(min_items, 3);
+      AppendCompactSize(input.tx_bytes, num_items);
+      for (size_t j = 0; j < num_items; ++j) {
+        const std::vector<uint8_t> item = provider.ConsumeBytes<uint8_t>(
+            provider.ConsumeIntegralInRange<size_t>(0, 80));
+        AppendVarBytes(input.tx_bytes, item);
+      }
+    }
+  }
+
+  AppendLE32(input.tx_bytes, locktime);
+
+  std::optional<std::string> last_response{std::nullopt};
+  std::string last_module_name;
+
+  for (auto &module : modules) {
+    std::optional<std::string> res{
+        module.second->taproot_sighash_compute(input)};
+    if (!res.has_value())
+      continue;
+
+    VerifyMatchingResponse(last_response, last_module_name, module.first, *res,
+                           "Taproot sighash computation failed");
+  }
+}
+
 void Driver::Bip32DeriveFromPathTarget(std::span<const uint8_t> buffer) const {
   // The whole buffer is the derivation path; modules parse it themselves.
   std::optional<std::string> last_response{std::nullopt};
@@ -1731,6 +1924,8 @@ void Driver::Run(const uint8_t *data, const size_t size,
     this->PartialMerkleTreeTarget(buffer);
   } else if (target == "sighash_compute") {
     this->SighashComputeTarget(buffer);
+  } else if (target == "taproot_sighash_compute") {
+    this->TaprootSighashComputeTarget(buffer);
   } else if (target == "bip32_derive_from_path") {
     this->Bip32DeriveFromPathTarget(buffer);
   } else if (target == "musig2_key_agg") {

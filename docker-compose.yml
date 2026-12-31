@@ -610,6 +610,22 @@ services:
     volumes:
       - ./docker:/app/data
 
+  taproot_sighash_compute:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:taproot_sighash_compute
+      args:
+        CXXFLAGS: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD"
+        FUZZ: taproot_sighash_compute
+    environment:
+      MODULES: ${MODULES:-}
+      LIBFUZZ_DETECT_LEAKS: 0
+      ASAN_OPTIONS: detect_leaks=0
+    env_file: .env
+    volumes:
+      - ./docker:/app/data
+
   musig2_key_agg:
     build:
       context: .

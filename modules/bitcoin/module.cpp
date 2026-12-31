@@ -564,6 +564,60 @@ Bitcoin::sighash_compute(const SighashComputeInput &input) const {
   return Ok(sighash.ToString());
 }
 
+std::optional<std::string> Bitcoin::taproot_sighash_compute(
+    const TaprootSighashComputeInput &input) const {
+  CMutableTransaction mutable_tx;
+  DataStream ds{input.tx_bytes};
+  try {
+    ds >> TX_WITH_WITNESS(mutable_tx);
+  } catch (const std::ios_base::failure &) {
+    return Fail("DECODE_ERR");
+  }
+
+  if (!ds.empty() || mutable_tx.vin.empty() ||
+      mutable_tx.vin.size() != input.prevouts.size() ||
+      input.input_index >= mutable_tx.vin.size()) {
+    return Fail("DECODE_ERR");
+  }
+
+  std::vector<CTxOut> spent_outputs;
+  spent_outputs.reserve(input.prevouts.size());
+  for (const auto &prevout : input.prevouts) {
+    spent_outputs.emplace_back(
+        CAmount(prevout.amount),
+        CScript(prevout.script_pubkey.begin(), prevout.script_pubkey.end()));
+  }
+
+  const CTransaction tx{mutable_tx};
+  PrecomputedTransactionData txdata;
+  txdata.Init(tx, std::move(spent_outputs), /*force=*/true);
+
+  ScriptExecutionData execdata;
+  execdata.m_annex_init = true;
+  execdata.m_annex_present = input.has_annex;
+  if (input.has_annex) {
+    execdata.m_annex_hash = (HashWriter{} << input.annex).GetSHA256();
+  }
+  if (input.is_script_path) {
+    execdata.m_tapleaf_hash =
+        ComputeTapleafHash(input.leaf_version, input.leaf_script);
+    execdata.m_tapleaf_hash_init = true;
+    execdata.m_codeseparator_pos = input.codesep_pos;
+    execdata.m_codeseparator_pos_init = true;
+  }
+
+  uint256 sighash;
+  const SigVersion sigversion =
+      input.is_script_path ? SigVersion::TAPSCRIPT : SigVersion::TAPROOT;
+  if (!SignatureHashSchnorr(sighash, execdata, tx, input.input_index,
+                            input.sighash_type, sigversion, txdata,
+                            MissingDataBehavior::FAIL)) {
+    return Fail("ERR");
+  }
+
+  return Ok(HexStr(sighash));
+}
+
 std::optional<std::string> Bitcoin::address_parse(std::string str) const {
   static bool initialized = false;
   if (!initialized) {
