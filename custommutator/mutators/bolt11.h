@@ -172,18 +172,26 @@ extern "C" size_t LLVMFuzzerCustomCrossOver(const uint8_t *in1, size_t in1_size,
     std::span<const uint8_t> hrp2_span(
         reinterpret_cast<const uint8_t *>(hrp2.data()), hrp2.size());
 
+    if (max_out_size < 8 || data1.size() > max_out_size - 8) {
+      return 0;
+    }
     size_t max_out_data_size = max_out_size - data1.size() - 8;
 
     auto out_hrp_vec = cross_over(hrp1_span, hrp2_span, max_out_data_size,
                                   static_cast<unsigned>(std::rand()));
 
+    if (out_hrp_vec.empty()) {
+      return 0;
+    }
     // Convert back to string and ensure null termination
     out_hrp = std::string(out_hrp_vec.begin(),
                           out_hrp_vec.begin() + out_hrp_vec.size());
   } else {
     // Cross-over the data part
     out_hrp = hrp1;
-
+    if (max_out_size < 8 || hrp1.size() > max_out_size - 8) {
+      return 0;
+    }
     size_t max_out_data_size = max_out_size - hrp1.size() - 8;
 
     out_data = cross_over(data1, data2, max_out_data_size,

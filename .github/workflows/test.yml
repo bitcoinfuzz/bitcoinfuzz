@@ -42,11 +42,12 @@ jobs:
         run: |
           export CC=/usr/bin/clang-19
           export CXX=/usr/bin/clang++-19
-          cd custommutator && make test_onion test_bolt12_invoice test_shachain
+          cd custommutator && make test_onion test_bolt12_invoice test_bolt11_crossover test_shachain
 
       - name: Run Tests
         timeout-minutes: 5
         run: |
           custommutator/test_onion
           custommutator/test_bolt12_invoice
+          custommutator/test_bolt11_crossover
           custommutator/test_shachain
