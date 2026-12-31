@@ -264,7 +264,7 @@ jobs:
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "pubkey_parse"
             target: "pubkey_parse"
-            cxxflags: "-DSECP256K1 -DRUST_K256 -DDECRED_SECP256K1"
+            cxxflags: "-DSECP256K1 -DRUST_K256 -DDECRED_SECP256K1 -DNBITCOIN_SECP256K1"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "sign_compact"
             target: "sign_compact"
