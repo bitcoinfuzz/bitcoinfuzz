@@ -86,14 +86,6 @@ void Driver::ScriptEvalTarget(std::span<const uint8_t> buffer) const {
   std::optional<bool> last_response{std::nullopt};
   std::string last_module_name;
   for (auto &module : modules) {
-#ifdef BTCD
-    const bool has_btcd_unsupported_sigop =
-        std::ranges::find(input_data, 0xAC) != input_data.end() ||
-        std::ranges::find(input_data, 0xAE) != input_data.end() ||
-        std::ranges::find(input_data, 0xAF) != input_data.end();
-    if (module.first == "Btcd" && has_btcd_unsupported_sigop)
-      continue;
-#endif
     std::optional<bool> res{
         module.second->script_eval(input_data, flags, /*version=*/0)};
     if (!res.has_value())
