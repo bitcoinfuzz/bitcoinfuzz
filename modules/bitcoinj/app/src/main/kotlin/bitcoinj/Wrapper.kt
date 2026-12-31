@@ -11,6 +11,7 @@ import org.bitcoinj.crypto.HDKeyDerivation
 import java.math.BigInteger
 
 object Wrapper {
+    private const val EMPTY_PAYLOAD_ADDRESS = "3QJmnh"
     private val addressParser = AddressParser.getDefault(BitcoinNetwork.MAINNET)
 
     /**
@@ -121,7 +122,12 @@ object Wrapper {
     fun parseAddress(bytes: ByteArray): BfResult {
         val address =
             try {
-                addressParser.parseAddress(bytes.decodeToString(throwOnInvalidSequence = true))
+                val text = bytes.decodeToString(throwOnInvalidSequence = true)
+                // Base58Check of an empty payload: not an address, but bitcoinj throws
+                // ArrayIndexOutOfBoundsException instead of rejecting it.
+                // TODO: remove once https://github.com/bitcoinj/bitcoinj/issues/4442 is fixed.
+                if (text == EMPTY_PAYLOAD_ADDRESS) return BfResult.skip()
+                addressParser.parseAddress(text)
             } catch (e: CharacterCodingException) {
                 return BfResult.fail("INVALID")
             } catch (e: AddressFormatException) {
