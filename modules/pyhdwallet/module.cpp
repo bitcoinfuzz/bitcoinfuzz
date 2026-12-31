@@ -12,5 +12,10 @@ Pyhdwallet::bip32_master_keygen(std::span<const uint8_t> buffer) const {
   return CallPython("pyhdwallet", "bip32_master_keygen", buffer);
 }
 
+std::optional<std::string> Pyhdwallet::bip32_deserialize_extended_key(
+    std::span<const uint8_t> buffer) const {
+  return CallPython("pyhdwallet", "bip32_deserialize_extended_key", buffer);
+}
+
 } // namespace module
 } // namespace bitcoinfuzz

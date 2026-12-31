@@ -27,3 +27,45 @@ def bip32_master_keygen(data: bytes) -> BfResult:
         return ok(hd.root_xprivate_key(version=XPRV_VERSION))
     except Exception:
         return fail("INVALID")
+
+
+def bip32_deserialize_extended_key(data: bytes) -> BfResult:
+    try:
+        text = data.decode()
+    except Exception:
+        return fail("INVALID")
+
+    # Match electrum: pin to mainnet xprv/xpub to avoid false mismatches
+    if not text.startswith(("xprv", "xpub")):
+        return skip()
+
+    is_private = text.startswith("xprv")
+
+    try:
+        hd = BIP32HD(ecc=Bitcoin.ECC, public_key_type=PUBLIC_KEY_TYPES.COMPRESSED)
+        if is_private:
+            hd.from_xprivate_key(xprivate_key=text, encoded=True, strict=True)
+        else:
+            hd.from_xpublic_key(xpublic_key=text, encoded=True, strict=True)
+    except Exception:
+        return fail("INVALID")
+
+    try:
+        depth = hd.depth()
+        fp = hd.parent_fingerprint()
+        child_index = hd.index()
+        chaincode = hd.chain_code()
+        key = hd.private_key() if is_private else hd.public_key()
+
+        if None in (depth, fp, child_index, chaincode, key):
+            return fail("INVALID")
+
+        return ok(
+            f"depth={depth:02x};"
+            f"fp={fp.rjust(8, '0')};"
+            f"child={child_index:08x};"
+            f"chaincode={chaincode};"
+            f"key={key}"
+        )
+    except Exception:
+        return fail("INVALID")
