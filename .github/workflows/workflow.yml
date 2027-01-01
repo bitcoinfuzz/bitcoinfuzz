@@ -358,6 +358,10 @@ jobs:
             target: "addrv2"
             cxxflags: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
+          - corpus: "bip158_block_filter"
+            target: "bip158_block_filter"
+            cxxflags: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD"
+            asan_options: "detect_leaks=0:detect_container_overflow=0"
 
     steps:
       - name: Checkout repo

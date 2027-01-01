@@ -259,4 +259,9 @@ std::optional<std::string> BaseModule::bech32_convert_bits(
   return std::nullopt;
 }
 
+std::optional<std::string> BaseModule::bip158_block_filter(
+    const Bip158BlockFilterInput & /*input*/) const {
+  return std::nullopt;
+}
+
 } // namespace bitcoinfuzz

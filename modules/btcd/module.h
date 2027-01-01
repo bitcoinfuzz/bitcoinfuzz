@@ -47,6 +47,8 @@ public:
   bech32_convert_bits(const Bech32ConvertBitsInput &input) const override;
   std::optional<std::string>
   sighash_compute(const SighashComputeInput &input) const override;
+  std::optional<std::string>
+  bip158_block_filter(const Bip158BlockFilterInput &input) const override;
   ~Btcd() noexcept override = default;
 };
 

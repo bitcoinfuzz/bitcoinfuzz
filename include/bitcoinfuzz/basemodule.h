@@ -165,6 +165,21 @@ struct SighashComputeInput {
   bool is_segwit_v0;
 };
 
+// Input for the bip158_block_filter target (BIP-158 Basic Block Filters).
+//
+// Carries a consensus-serialized block (arbitrary 80-byte header, coinbase
+// transaction, and zero or more non-coinbase transactions with distinct
+// non-null outpoints), one spent prevout scriptPubKey per non-coinbase input
+// in block traversal order, a 32-byte previous filter header (wire byte
+// order), and query elements for MatchAny and single-element Match checks.
+struct Bip158BlockFilterInput {
+  std::vector<uint8_t> block_bytes;
+  std::vector<std::vector<uint8_t>> prevout_scripts;
+  std::array<uint8_t, 32> prev_filter_header{};
+  std::vector<std::vector<uint8_t>> query_elements;
+  std::vector<uint8_t> single_query;
+};
+
 class BaseModule {
 public:
   const std::string name;
@@ -335,6 +350,16 @@ public:
   // "OK:<hex>" or "ERR" when the implementation rejects the input.
   virtual std::optional<std::string>
   bech32_convert_bits(const Bech32ConvertBitsInput &input) const;
+
+  // Builds a BIP-158 basic block filter from input.block_bytes and
+  // input.prevout_scripts, computes the filter hash and filter header from
+  // input.prev_filter_header, re-decodes the serialized filter bytes, and runs
+  // MatchAny (input.query_elements) and single-element Match
+  // (input.single_query). Returns "ERR" on rejection, or
+  // "filter=<hex>;hash=<hex>;header=<hex>;any=<0|1>;one=<0|1>" with hash and
+  // header in wire (internal) byte order.
+  virtual std::optional<std::string>
+  bip158_block_filter(const Bip158BlockFilterInput &input) const;
 
   virtual ~BaseModule() noexcept;
 };

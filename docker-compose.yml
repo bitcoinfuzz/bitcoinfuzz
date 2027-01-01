@@ -702,3 +702,19 @@ services:
       MODULES: ${MODULES:-}
     volumes:
       - ./docker:/app/data
+
+  bip158_block_filter:
+    build:
+      context: .
+      tags:
+        - bitcoinfuzz:bip158_block_filter
+      args:
+        CXXFLAGS: "-DBITCOIN_CORE -DRUST_BITCOIN -DBTCD"
+        FUZZ: bip158_block_filter
+    env_file: .env
+    environment:
+      MODULES: ${MODULES:-}
+      LIBFUZZ_DETECT_LEAKS: 0
+      ASAN_OPTIONS: detect_leaks=0
+    volumes:
+      - ./docker:/app/data

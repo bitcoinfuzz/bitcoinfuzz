@@ -1173,6 +1173,141 @@ pub unsafe extern "C" fn rust_bitcoin_bech32_segwit_roundtrip(
     }
 }
 
+fn decode_len_prefixed_slices(mut data: &[u8]) -> Option<Vec<&[u8]>> {
+    let mut out = Vec::new();
+    while !data.is_empty() {
+        if data.len() < 4 {
+            return None;
+        }
+        let len = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+        data = &data[4..];
+        if data.len() < len {
+            return None;
+        }
+        out.push(&data[..len]);
+        data = &data[len..];
+    }
+    Some(out)
+}
+
+/// Builds a BIP-158 basic block filter from a serialized block and its spent
+/// prevout scripts, computes its filter hash and header, re-decodes the
+/// serialized filter bytes, and evaluates both `match_any` and single-element
+/// matching.
+///
+/// # Safety
+/// Each pointer must be valid for its corresponding byte length, or null when
+/// its length is zero.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bitcoin_bip158_block_filter(
+    block_data: *const u8,
+    block_len: usize,
+    prevouts_data: *const u8,
+    prevouts_len: usize,
+    prev_header_data: *const u8,
+    prev_header_len: usize,
+    queries_data: *const u8,
+    queries_len: usize,
+    single_query_data: *const u8,
+    single_query_len: usize,
+) -> BfResult {
+    use bitcoin::bip158::{BlockFilter, Error as Bip158Error};
+    use bitcoin::script::ScriptPubKey;
+    use p2p::message_filter::{FilterHash, FilterHeader};
+    use std::collections::HashMap;
+
+    let slice_or_empty = |ptr: *const u8, len: usize| -> &[u8] {
+        if ptr.is_null() || len == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(ptr, len)
+        }
+    };
+
+    let block_bytes = slice_or_empty(block_data, block_len);
+    let prevouts_bytes = slice_or_empty(prevouts_data, prevouts_len);
+    let prev_header_bytes = slice_or_empty(prev_header_data, prev_header_len);
+    let queries_bytes = slice_or_empty(queries_data, queries_len);
+    let single_query = slice_or_empty(single_query_data, single_query_len);
+
+    let prev_header_arr: [u8; 32] = match prev_header_bytes.try_into() {
+        Ok(arr) => arr,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+
+    let block_unchecked = match decode_from_slice::<Block>(block_bytes) {
+        Ok(b) => b,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+    let block = block_unchecked.assume_checked(None);
+
+    let prevout_scripts = match decode_len_prefixed_slices(prevouts_bytes) {
+        Some(v) => v,
+        None => return BfResult::fail_with("ERR"),
+    };
+    let queries = match decode_len_prefixed_slices(queries_bytes) {
+        Some(v) => v,
+        None => return BfResult::fail_with("ERR"),
+    };
+
+    let mut prevout_map = HashMap::with_capacity(prevout_scripts.len());
+    let mut prevout_idx = 0usize;
+    for tx in block.transactions().iter().skip(1) {
+        for input in &tx.inputs {
+            if prevout_idx >= prevout_scripts.len() {
+                return BfResult::fail_with("ERR");
+            }
+            if prevout_map
+                .insert(input.previous_output, prevout_scripts[prevout_idx])
+                .is_some()
+            {
+                return BfResult::fail_with("ERR");
+            }
+            prevout_idx += 1;
+        }
+    }
+    if prevout_idx != prevout_scripts.len() {
+        return BfResult::fail_with("ERR");
+    }
+
+    let filter = match BlockFilter::new_script_filter(&block, |outpoint| {
+        prevout_map
+            .get(outpoint)
+            .copied()
+            .map(ScriptPubKey::from_bytes)
+            .ok_or(Bip158Error::UtxoMissing(*outpoint))
+    }) {
+        Ok(f) => f,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+
+    let filter_hash = filter.filter_hash();
+    let prev_header = FilterHeader::from_byte_array(prev_header_arr);
+    let filter_header =
+        FilterHash::from_byte_array(filter_hash.to_byte_array()).filter_header(prev_header);
+
+    let block_hash = block.block_hash();
+    let decoded = BlockFilter::new(&filter.content);
+
+    let match_any = match decoded.match_any(block_hash, queries.iter().copied()) {
+        Ok(m) => m,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+    let match_one = match decoded.match_any(block_hash, core::iter::once(single_query)) {
+        Ok(m) => m,
+        Err(_) => return BfResult::fail_with("ERR"),
+    };
+
+    BfResult::ok(format!(
+        "filter={};hash={};header={};any={};one={}",
+        to_hex(&filter.content),
+        to_hex(&filter_hash.to_byte_array()),
+        to_hex(&filter_header.to_byte_array()),
+        if match_any { 1 } else { 0 },
+        if match_one { 1 } else { 0 },
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

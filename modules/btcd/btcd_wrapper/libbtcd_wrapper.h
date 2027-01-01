@@ -112,6 +112,7 @@ extern bf_result BTCDDecodeEllswift(ByteArray buffer);
 extern bf_result BTCDRoundtripEllswift(ByteArray buffer);
 extern bf_result BTCDSchnorrVerify(ByteArray buffer, ByteArray hash, ByteArray sig);
 extern bf_result BTCDBip32DeserializeExtendedKey(ByteArray data);
+extern bf_result BTCDBip158BlockFilter(ByteArray blockData, ByteArray prevoutsData, ByteArray prevHeaderData, ByteArray queriesData, ByteArray singleQueryData);
 
 #ifdef __cplusplus
 }

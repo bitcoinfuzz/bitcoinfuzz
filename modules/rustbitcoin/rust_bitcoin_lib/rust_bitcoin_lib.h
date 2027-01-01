@@ -32,3 +32,8 @@ extern "C" bf_result rust_bitcoin_sighash_compute(
     size_t script_len, const uint8_t *sig_data, size_t sig_len,
     uint32_t input_index, uint32_t n_codesep, uint64_t amount,
     uint32_t sighash_type, bool is_segwit_v0);
+extern "C" bf_result rust_bitcoin_bip158_block_filter(
+    const uint8_t *block_data, size_t block_len, const uint8_t *prevouts_data,
+    size_t prevouts_len, const uint8_t *prev_header_data,
+    size_t prev_header_len, const uint8_t *queries_data, size_t queries_len,
+    const uint8_t *single_query_data, size_t single_query_len);
