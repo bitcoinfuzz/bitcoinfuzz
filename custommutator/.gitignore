@@ -1,3 +1,5 @@
 test_onion
 test_bolt12_invoice
+test_bolt11_crossover
 test_shachain
+test_address_parse
