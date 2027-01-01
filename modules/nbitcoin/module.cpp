@@ -6,7 +6,7 @@ namespace bitcoinfuzz {
 namespace module {
 NBitcoin::NBitcoin(void) : BaseModule("NBitcoin") {}
 std::optional<bool> NBitcoin::miniscript_parse(std::string str) const {
-  return nbitcoin_miniscript_parse(str.c_str());
+  return nbitcoin_miniscript_parse(str.data(), str.size());
 }
 std::optional<bool>
 NBitcoin::verify_script(const std::vector<uint8_t> &script_sig,

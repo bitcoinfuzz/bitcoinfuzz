@@ -457,12 +457,13 @@ public static class Bridge
     }
 
     [UnmanagedCallersOnly(EntryPoint = "nbitcoin_miniscript_parse")]
-    public static bool MiniscriptParse(IntPtr miniscriptStringPtr)
+    public static bool MiniscriptParse(IntPtr miniscriptStringPtr, UIntPtr len)
     {
-        if (miniscriptStringPtr == IntPtr.Zero)
+        ulong length = len.ToUInt64();
+        if (miniscriptStringPtr == IntPtr.Zero || length == 0 || length > int.MaxValue)
             return false;
 
-        string miniscriptString = Marshal.PtrToStringUTF8(miniscriptStringPtr) ?? "";
+        string miniscriptString = Marshal.PtrToStringUTF8(miniscriptStringPtr, (int)length) ?? "";
         if (string.IsNullOrEmpty(miniscriptString))
             return false;
 

@@ -1,7 +1,7 @@
 #include <bitcoinfuzz/ffi.h>
 #include <cstdint>
 
-extern "C" bool nbitcoin_miniscript_parse(const char *input);
+extern "C" bool nbitcoin_miniscript_parse(const char *input, size_t len);
 
 extern "C" bool nbitcoin_verify_script(const uint8_t *script_sig,
                                        int32_t script_sig_length,
