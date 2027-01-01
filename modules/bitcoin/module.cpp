@@ -332,12 +332,7 @@ std::optional<bool>
 Bitcoin::verify_script(const std::vector<uint8_t> &script_sig,
                        const std::vector<uint8_t> &script_pubkey) const {
   CScript ssig(script_sig.begin(), script_sig.end());
-  if (ssig.empty())
-    return Skip();
-
   CScript spubkey(script_pubkey.begin(), script_pubkey.end());
-  if (spubkey.empty())
-    return Skip();
 
   return VerifyScript(ssig, spubkey, nullptr, SCRIPT_VERIFY_NONE,
                       FuzzedSignatureChecker(), nullptr);

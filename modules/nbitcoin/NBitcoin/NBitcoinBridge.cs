@@ -382,16 +382,17 @@ public static class Bridge
     [UnmanagedCallersOnly(EntryPoint = "nbitcoin_verify_script")]
     public static bool VerifyScript(IntPtr scriptSigPtr, int scriptSigLength, IntPtr scriptPubKeyPtr, int scriptPubKeyLength)
     {
-        if (scriptSigLength <= 0 || scriptPubKeyLength <= 0)
-            return false;
-
         try
         {
+            // An empty std::vector may pass a null pointer, which Marshal.Copy
+            // rejects even for a zero length.
             byte[] scriptSigBytes = new byte[scriptSigLength];
-            Marshal.Copy(scriptSigPtr, scriptSigBytes, 0, scriptSigLength);
+            if (scriptSigLength > 0)
+                Marshal.Copy(scriptSigPtr, scriptSigBytes, 0, scriptSigLength);
 
             byte[] scriptPubKeyBytes = new byte[scriptPubKeyLength];
-            Marshal.Copy(scriptPubKeyPtr, scriptPubKeyBytes, 0, scriptPubKeyLength);
+            if (scriptPubKeyLength > 0)
+                Marshal.Copy(scriptPubKeyPtr, scriptPubKeyBytes, 0, scriptPubKeyLength);
 
             Script scriptSig = new Script(scriptSigBytes);
             Script scriptPubKey = new Script(scriptPubKeyBytes);
