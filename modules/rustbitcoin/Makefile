@@ -10,12 +10,43 @@ RUST_LIB_PATH := ./rust_bitcoin_lib/target/$(RUST_TARGET)/release/librust_bitcoi
 # other Rust modules pinning the same secp256k1-sys version.
 SYMBOL_PREFIX ?= rustbitcoin
 
-RUST_BITCOIN_COMMIT ?= $(COMMIT)
-RUST_BITCOIN_BRANCH ?= $(BRANCH)
-RUST_BITCOIN_PR ?= $(PR)
-RUST_BITCOIN_REPO ?= $(REPO)
 RUST_BITCOIN_DEFAULT_REPO := https://github.com/rust-bitcoin/rust-bitcoin.git
-RUST_BITCOIN_OVERRIDE := $(strip $(RUST_BITCOIN_COMMIT)$(RUST_BITCOIN_BRANCH)$(RUST_BITCOIN_PR)$(RUST_BITCOIN_REPO))
+
+# Generic COMMIT/BRANCH/PR/REPO are common environment variable names; ignore
+# them when inherited from the environment so a plain `make` never silently
+# enables an override.
+CLI_COMMIT :=
+CLI_BRANCH :=
+CLI_PR :=
+CLI_REPO :=
+ifeq ($(origin COMMIT),command line)
+CLI_COMMIT := $(COMMIT)
+endif
+ifeq ($(origin BRANCH),command line)
+CLI_BRANCH := $(BRANCH)
+endif
+ifeq ($(origin PR),command line)
+CLI_PR := $(PR)
+endif
+ifeq ($(origin REPO),command line)
+CLI_REPO := $(REPO)
+endif
+
+# Fall back to generic CLI variables only when no module-prefixed variable is set.
+RUST_BITCOIN_PREFIXED_OVERRIDE := $(strip $(RUST_BITCOIN_COMMIT)$(RUST_BITCOIN_BRANCH)$(RUST_BITCOIN_PR)$(RUST_BITCOIN_REPO))
+ifneq ($(RUST_BITCOIN_PREFIXED_OVERRIDE),)
+RUST_BITCOIN_EFF_COMMIT := $(RUST_BITCOIN_COMMIT)
+RUST_BITCOIN_EFF_BRANCH := $(RUST_BITCOIN_BRANCH)
+RUST_BITCOIN_EFF_PR := $(RUST_BITCOIN_PR)
+RUST_BITCOIN_EFF_REPO := $(RUST_BITCOIN_REPO)
+else
+RUST_BITCOIN_EFF_COMMIT := $(CLI_COMMIT)
+RUST_BITCOIN_EFF_BRANCH := $(CLI_BRANCH)
+RUST_BITCOIN_EFF_PR := $(CLI_PR)
+RUST_BITCOIN_EFF_REPO := $(CLI_REPO)
+endif
+
+RUST_BITCOIN_OVERRIDE := $(strip $(RUST_BITCOIN_EFF_COMMIT)$(RUST_BITCOIN_EFF_BRANCH)$(RUST_BITCOIN_EFF_PR)$(RUST_BITCOIN_EFF_REPO))
 
 ifneq ($(RUST_BITCOIN_OVERRIDE),)
 CARGO_MANIFEST_FLAGS := --manifest-path target/override/Cargo.toml --target-dir target
@@ -25,10 +56,10 @@ endif
 
 $(RUST_LIB_PATH):
 ifneq ($(RUST_BITCOIN_OVERRIDE),)
-	COMMIT='$(RUST_BITCOIN_COMMIT)' \
-	BRANCH='$(RUST_BITCOIN_BRANCH)' \
-	PR='$(RUST_BITCOIN_PR)' \
-	REPO='$(RUST_BITCOIN_REPO)' \
+	COMMIT='$(RUST_BITCOIN_EFF_COMMIT)' \
+	BRANCH='$(RUST_BITCOIN_EFF_BRANCH)' \
+	PR='$(RUST_BITCOIN_EFF_PR)' \
+	REPO='$(RUST_BITCOIN_EFF_REPO)' \
 		bash ../../scripts/cargo_override.sh \
 			./rust_bitcoin_lib/Cargo.toml \
 			$(RUST_BITCOIN_DEFAULT_REPO) \

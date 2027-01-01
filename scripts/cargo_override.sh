@@ -88,9 +88,14 @@ fi
 
 OUT_DIR="$(dirname "$OUT_MANIFEST")"
 mkdir -p "$OUT_DIR"
-# Drop any stale override lockfile so moving refs (BRANCH/PR/REPO) always
-# resolve to their latest commit while keeping compiled artifacts in target/.
-rm -f "$OUT_DIR/Cargo.lock"
+# Copy the tracked Cargo.lock so Cargo keeps all unrelated dependencies pinned
+# to their tracked versions and only updates the overridden crate (while still
+# refreshing moving refs like BRANCH/PR/REPO against the base lockfile).
+if [ -f "$MANIFEST_DIR/Cargo.lock" ]; then
+    cp "$MANIFEST_DIR/Cargo.lock" "$OUT_DIR/Cargo.lock"
+else
+    rm -f "$OUT_DIR/Cargo.lock"
+fi
 
 TMP_OUT="$(mktemp "$OUT_DIR/Cargo.toml.XXXXXX")"
 trap 'rm -f "$TMP_OUT"' EXIT

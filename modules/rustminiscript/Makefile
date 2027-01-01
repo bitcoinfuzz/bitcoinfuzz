@@ -7,12 +7,43 @@ RUST_MINISCRIPT_LIB_PATH := ./rust_miniscript_lib/target/release/librust_miniscr
 # other Rust modules pinning the same secp256k1-sys version.
 SYMBOL_PREFIX ?= rustminiscript
 
-RUST_MINISCRIPT_COMMIT ?= $(COMMIT)
-RUST_MINISCRIPT_BRANCH ?= $(BRANCH)
-RUST_MINISCRIPT_PR ?= $(PR)
-RUST_MINISCRIPT_REPO ?= $(REPO)
 RUST_MINISCRIPT_DEFAULT_REPO := https://git.rust-bitcoin.org/rust-bitcoin/rust-miniscript.git
-RUST_MINISCRIPT_OVERRIDE := $(strip $(RUST_MINISCRIPT_COMMIT)$(RUST_MINISCRIPT_BRANCH)$(RUST_MINISCRIPT_PR)$(RUST_MINISCRIPT_REPO))
+
+# Generic COMMIT/BRANCH/PR/REPO are common environment variable names; ignore
+# them when inherited from the environment so a plain `make` never silently
+# enables an override.
+CLI_COMMIT :=
+CLI_BRANCH :=
+CLI_PR :=
+CLI_REPO :=
+ifeq ($(origin COMMIT),command line)
+CLI_COMMIT := $(COMMIT)
+endif
+ifeq ($(origin BRANCH),command line)
+CLI_BRANCH := $(BRANCH)
+endif
+ifeq ($(origin PR),command line)
+CLI_PR := $(PR)
+endif
+ifeq ($(origin REPO),command line)
+CLI_REPO := $(REPO)
+endif
+
+# Fall back to generic CLI variables only when no module-prefixed variable is set.
+RUST_MINISCRIPT_PREFIXED_OVERRIDE := $(strip $(RUST_MINISCRIPT_COMMIT)$(RUST_MINISCRIPT_BRANCH)$(RUST_MINISCRIPT_PR)$(RUST_MINISCRIPT_REPO))
+ifneq ($(RUST_MINISCRIPT_PREFIXED_OVERRIDE),)
+RUST_MINISCRIPT_EFF_COMMIT := $(RUST_MINISCRIPT_COMMIT)
+RUST_MINISCRIPT_EFF_BRANCH := $(RUST_MINISCRIPT_BRANCH)
+RUST_MINISCRIPT_EFF_PR := $(RUST_MINISCRIPT_PR)
+RUST_MINISCRIPT_EFF_REPO := $(RUST_MINISCRIPT_REPO)
+else
+RUST_MINISCRIPT_EFF_COMMIT := $(CLI_COMMIT)
+RUST_MINISCRIPT_EFF_BRANCH := $(CLI_BRANCH)
+RUST_MINISCRIPT_EFF_PR := $(CLI_PR)
+RUST_MINISCRIPT_EFF_REPO := $(CLI_REPO)
+endif
+
+RUST_MINISCRIPT_OVERRIDE := $(strip $(RUST_MINISCRIPT_EFF_COMMIT)$(RUST_MINISCRIPT_EFF_BRANCH)$(RUST_MINISCRIPT_EFF_PR)$(RUST_MINISCRIPT_EFF_REPO))
 
 ifneq ($(RUST_MINISCRIPT_OVERRIDE),)
 CARGO_MANIFEST_FLAGS := --manifest-path target/override/Cargo.toml --target-dir target
@@ -22,10 +53,10 @@ endif
 
 $(RUST_MINISCRIPT_LIB_PATH):
 ifneq ($(RUST_MINISCRIPT_OVERRIDE),)
-	COMMIT='$(RUST_MINISCRIPT_COMMIT)' \
-	BRANCH='$(RUST_MINISCRIPT_BRANCH)' \
-	PR='$(RUST_MINISCRIPT_PR)' \
-	REPO='$(RUST_MINISCRIPT_REPO)' \
+	COMMIT='$(RUST_MINISCRIPT_EFF_COMMIT)' \
+	BRANCH='$(RUST_MINISCRIPT_EFF_BRANCH)' \
+	PR='$(RUST_MINISCRIPT_EFF_PR)' \
+	REPO='$(RUST_MINISCRIPT_EFF_REPO)' \
 		bash ../../scripts/cargo_override.sh \
 			./rust_miniscript_lib/Cargo.toml \
 			$(RUST_MINISCRIPT_DEFAULT_REPO) \
