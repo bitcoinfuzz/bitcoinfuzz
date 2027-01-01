@@ -61,7 +61,7 @@ services:
       tags:
         - bitcoinfuzz:verify_script
       args:
-        CXXFLAGS: "-DBITCOIN_CORE -DBTCD -DGOCOIN -DNBITCOIN -DLIBBITCOIN_SYSTEM"
+        CXXFLAGS: "-DBITCOIN_CORE -DBITCOIN2050 -DBTCD -DGOCOIN -DNBITCOIN -DLIBBITCOIN_SYSTEM"
         FUZZ: verify_script
     env_file: .env
     environment:

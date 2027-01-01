@@ -124,6 +124,7 @@ contains the module-specific build commands, dependencies, and notes.
 | [Electrum](https://github.com/spesmilo/electrum) | `ELECTRUM` | [modules/electrum/README.md](./modules/electrum/README.md) |
 | [rust-bitcoin](https://github.com/rust-bitcoin/rust-bitcoin) | `RUST_BITCOIN` | [modules/rustbitcoin/README.md](./modules/rustbitcoin/README.md) |
 | [bitcoin-rs](https://github.com/gosuda/bitcoin-rs) | `BITCOIN_RS` | [modules/bitcoinrs/README.md](./modules/bitcoinrs/README.md) |
+| [Bitcoin 2050](https://github.com/bitcoin-2050) | `BITCOIN2050` | [modules/bitcoin2050/README.md](./modules/bitcoin2050/README.md) |
 | [rust-bitcoinkernel](https://github.com/sedited/rust-bitcoinkernel) | `RUSTBITCOINKERNEL` | [modules/rustbitcoinkernel/README.md](./modules/rustbitcoinkernel/README.md) |
 | [rust-miniscript](https://git.rust-bitcoin.org/rust-bitcoin/rust-miniscript) | `RUST_MINISCRIPT` | [modules/rustminiscript/README.md](./modules/rustminiscript/README.md) |
 | [rust-psbt](https://github.com/rust-bitcoin/rust-psbt) | `RUST_PSBT` | [modules/rustpsbt/README.md](./modules/rustpsbt/README.md) |

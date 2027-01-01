@@ -11,6 +11,7 @@ declare -A MODULE_FLAGS=(
   [bitcoin]="-DBITCOIN_CORE"
   [rustbitcoin]="-DRUST_BITCOIN"
   [bitcoinrs]="-DBITCOIN_RS"
+  [bitcoin2050]="-DBITCOIN2050"
   [rustpsbt]="-DRUST_PSBT"
   [rustminiscript]="-DRUST_MINISCRIPT"
   [bitcoinerlabminiscript]="-DBITCOINERLAB_MINISCRIPT"

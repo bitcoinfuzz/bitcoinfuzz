@@ -100,6 +100,7 @@ jobs:
           CXXFLAGS="-DBITCOIN_CORE \
           -DRUST_BITCOIN \
           -DBITCOIN_RS \
+          -DBITCOIN2050 \
           -DRUSTBITCOINKERNEL \
           -DRUST_MINISCRIPT \
           -DBITCOINERLAB_MINISCRIPT \
@@ -175,7 +176,7 @@ jobs:
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "verify_script"
             target: "verify_script"
-            cxxflags: "-DBITCOIN_CORE -DBTCD -DGOCOIN -DNBITCOIN -DLIBBITCOIN_SYSTEM"
+            cxxflags: "-DBITCOIN_CORE -DBITCOIN2050 -DBTCD -DGOCOIN -DNBITCOIN -DLIBBITCOIN_SYSTEM"
             asan_options: "detect_leaks=0:detect_container_overflow=0"
           - corpus: "descriptor_parse_clean"
             target: "descriptor_parse"

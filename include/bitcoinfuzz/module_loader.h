@@ -28,6 +28,10 @@ extern "C" __attribute__((weak)) void __lsan_ignore_object(const void *p);
 #include <modules/bitcoinrs/module.h>
 #endif
 
+#ifdef BITCOIN2050
+#include <modules/bitcoin2050/module.h>
+#endif
+
 #ifdef RUST_PSBT
 #include <modules/rustpsbt/module.h>
 #endif

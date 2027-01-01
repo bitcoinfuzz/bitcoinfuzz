@@ -1,0 +1,11 @@
+[lib]
+name = "bitcoin2050_lib"
+crate-type = ["staticlib"]
+
+[package]
+name = "bitcoin2050_lib"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bitcoin2050-script = "=1.0.0"
