@@ -74,14 +74,7 @@ func bfFailWith(reason string) C.bf_result {
 //export BTCDVerifyScript
 func BTCDVerifyScript(scriptSig C.ByteArray, scriptPubKey C.ByteArray) C.int {
 	script_sig := C.GoBytes(unsafe.Pointer(scriptSig.data), C.int(scriptSig.length))
-	if len(script_sig) == 0 {
-		return 0
-	}
-
 	script_pubkey := C.GoBytes(unsafe.Pointer(scriptPubKey.data), C.int(scriptPubKey.length))
-	if len(script_pubkey) == 0 {
-		return 0
-	}
 
 	tx := wire.NewMsgTx(wire.TxVersion)
 	txIn := wire.NewTxIn(&wire.OutPoint{}, nil, nil)

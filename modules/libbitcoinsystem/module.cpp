@@ -402,10 +402,6 @@ LibbitcoinSystem::script_eval(const std::vector<uint8_t> &input_data,
 std::optional<bool> LibbitcoinSystem::verify_script(
     const std::vector<uint8_t> &script_sig,
     const std::vector<uint8_t> &script_pubkey) const {
-  if (script_sig.empty() || script_pubkey.empty()) {
-    return Skip();
-  }
-
   const chain::script in_script{
       data_chunk(script_sig.begin(), script_sig.end()), false};
   const chain::script out_script{
