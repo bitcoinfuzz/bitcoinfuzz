@@ -51,7 +51,7 @@ check-format:
 	clang-format -Werror --fail-on-incomplete-format -n mutators/*.h mutators/*.cpp tests/*.cpp
 
 clean:
-	rm -rf *.o **/*.o module.a tmp_obj/ *_combined.o test_onion test_bolt12_invoice test_bolt11_crossover test_shachain
+	rm -rf *.o **/*.o module.a tmp_obj/ *_combined.o test_onion test_bolt12_invoice test_bolt11_crossover test_shachain test_address_parse
 	cd ../external/secp256k1 && $(MAKE) clean || true
 
 # Test for onion custom mutator
@@ -122,10 +122,20 @@ test_shachain: $(SHA256_OBJS) tests/test_shachain_main.cpp mutators/shachain.h
 		tests/test_shachain_main.cpp \
 		$(SHA256_OBJS)
 
-test: test_onion test_bolt12_invoice test_bolt11_crossover test_shachain
+ADDRESS_PARSE_OBJS = ./utils/base58.o ./utils/bech32.o \
+                     ./utils/sha256.o ./utils/util/sha256_sse4.o
+test_address_parse: $(ADDRESS_PARSE_OBJS) tests/test_address_parse_main.cpp mutators/address_parse.h
+	$(CXX) -Wall -Wextra -std=c++20 -fsanitize=address \
+		-I . -I ./utils -I ../ \
+		-o test_address_parse \
+		tests/test_address_parse_main.cpp \
+		$(ADDRESS_PARSE_OBJS)
+
+test: test_onion test_bolt12_invoice test_bolt11_crossover test_shachain test_address_parse
 	./test_onion
 	./test_bolt12_invoice
 	./test_bolt11_crossover
 	./test_shachain
+	./test_address_parse
 
 .PHONY: clean test
