@@ -36,6 +36,6 @@ replace github.com/btcsuite/btcd/chainhash/v2 => github.com/bitcoinfuzz/btcd/cha
 
 replace github.com/btcsuite/btcd/psbt/v2 => github.com/bitcoinfuzz/btcd/psbt/v2 v2.0.1-0.20261216110735-0a323489f22c
 
-replace github.com/btcsuite/btcd/txscript/v2 => github.com/bitcoinfuzz/btcd/txscript/v2 v2.0.1-0.20261216110735-0a323489f22c
+replace github.com/btcsuite/btcd/txscript/v2 => github.com/Yudis-bit/btcd/txscript/v2 v2.0.0-20261220033854-19b897d479a7
 
 replace github.com/btcsuite/btcd/wire/v2 => github.com/bitcoinfuzz/btcd/wire/v2 v2.0.1-0.20261216110735-0a323489f22c

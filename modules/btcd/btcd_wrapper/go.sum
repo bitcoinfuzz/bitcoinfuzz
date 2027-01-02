@@ -1,3 +1,5 @@
+github.com/Yudis-bit/btcd/txscript/v2 v2.0.0-20261220033854-19b897d479a7 h1:1/JY/IDO2wex3eZobE3wDkhwr0m9Kt95lxQ7KQ3IRpg=
+github.com/Yudis-bit/btcd/txscript/v2 v2.0.0-20261220033854-19b897d479a7/go.mod h1:/IYy6xXBmbI0KW6I2ohEhVXPboOUhRrZmCVDr4NfqBg=
 github.com/bitcoinfuzz/btcd v0.26.0-beta.rc1.0.20261216110735-0a323489f22c h1:8lTo7TOpINfdTRtcgDVb60XbEv241jisKBw+r19D1KM=
 github.com/bitcoinfuzz/btcd v0.26.0-beta.rc1.0.20261216110735-0a323489f22c/go.mod h1:e+Z81Vy9eTp+n0TA4F1+4CTT2kha+CMjkGQrQzBrKuA=
 github.com/bitcoinfuzz/btcd/address/v2 v2.0.1-0.20261216110735-0a323489f22c h1:IAePi+rf2eay1TDd5YqH8uQZel7GfJcFiH1lIWqbNnM=
@@ -12,8 +14,6 @@ github.com/bitcoinfuzz/btcd/chainhash/v2 v2.0.1-0.20261216110735-0a323489f22c h1
 github.com/bitcoinfuzz/btcd/chainhash/v2 v2.0.1-0.20261216110735-0a323489f22c/go.mod h1:7nwqmt0UKizjVgWMhTmD8E18DglNmuZ6X+NhK8UQKP8=
 github.com/bitcoinfuzz/btcd/psbt/v2 v2.0.1-0.20261216110735-0a323489f22c h1:R5OBS6/H6vxIXvqOPJeMMjva6mwIs1sJ3pdn8PQClNo=
 github.com/bitcoinfuzz/btcd/psbt/v2 v2.0.1-0.20261216110735-0a323489f22c/go.mod h1:O7URUVrhi6aC5+Qhl0vhtqo2KdltG+vRv44ecPlan+E=
-github.com/bitcoinfuzz/btcd/txscript/v2 v2.0.1-0.20261216110735-0a323489f22c h1:4iCqw4c5r1X9MpcK2exUisF1YUEvDqIWkRxhp0rZDe4=
-github.com/bitcoinfuzz/btcd/txscript/v2 v2.0.1-0.20261216110735-0a323489f22c/go.mod h1:/IYy6xXBmbI0KW6I2ohEhVXPboOUhRrZmCVDr4NfqBg=
 github.com/bitcoinfuzz/btcd/wire/v2 v2.0.1-0.20261216110735-0a323489f22c h1:s6fSsq8CxWiNCGqvffn4spyPJVEL8GENUcTrnxjr/aQ=
 github.com/bitcoinfuzz/btcd/wire/v2 v2.0.1-0.20261216110735-0a323489f22c/go.mod h1:7lmdLFQyLs/KjR/lxj3TDUcb5/BBUMvPRHDmZW2YYms=
 github.com/btcsuite/btclog v1.0.0 h1:sEkpKJMmfGiyZjADwEIgB1NSwMyfdD1FB8v6+w1T0Ns=
